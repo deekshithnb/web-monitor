@@ -1,7 +1,28 @@
 import http from "node:http";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const PORT = Number(process.env.PORT) || 4000;
+const MONITOR_JS = fileURLToPath(
+  new URL("./dist/monitor.global.js", import.meta.url),
+);
+const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_EVENTS = 10000;
+const EVENT_TYPES = new Set(["vital", "longtask", "error", "network", "pageview"]);
 
 const events = [];
+
+function sanitizeEvent(e) {
+  if (!e || typeof e !== "object" || !EVENT_TYPES.has(e.type)) return null;
+  return {
+    type: e.type,
+    appId: String(e.appId || "unknown").slice(0, 100),
+    host: e.host ? String(e.host).slice(0, 200) : undefined,
+    url: String(e.url || "/").slice(0, 500),
+    ts: Number.isFinite(e.ts) ? e.ts : Date.now(),
+    data: e.data && typeof e.data === "object" ? e.data : {},
+  };
+}
 
 const THRESHOLDS = {
   LCP: [2500, 4000],
@@ -17,8 +38,20 @@ function p75(nums) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.75))];
 }
 
-function buildSummary(fromMs, toMs) {
-  const filtered = events.filter((e) => e.ts >= fromMs && e.ts <= toMs);
+function buildSummary(fromMs, toMs, appId) {
+  const appsMap = new Map();
+  for (const e of events) {
+    if (e.appId && !appsMap.has(e.appId)) {
+      appsMap.set(e.appId, e.host ? `${e.appId} (${e.host})` : e.appId);
+    }
+  }
+
+  const filtered = events.filter(
+    (e) =>
+      e.ts >= fromMs &&
+      e.ts <= toMs &&
+      (!appId || appId === "all" || e.appId === appId),
+  );
 
   const vitals = {};
   for (const name of Object.keys(THRESHOLDS)) {
@@ -53,7 +86,6 @@ function buildSummary(fromMs, toMs) {
     (e) => e.type === "network" && (e.data?.status >= 400 || e.data?.error),
   );
 
-  // Top Visited URLs (pageview hits + errors per URL)
   const urlStats = new Map();
   for (const e of filtered) {
     const url = e.url || "/";
@@ -87,7 +119,7 @@ function buildSummary(fromMs, toMs) {
       clsEvent?.data?.attribution?.largestShiftTarget || "dynamic element";
     suggestions.push({
       area: "CLS",
-      title: `Layout shift detected (${vitals.CLS.p75.toFixed(3)}) on ${target}`,
+      title: `Layout shift (${vitals.CLS.p75.toFixed(3)}) on ${target}`,
       fix: "Set explicit width/height or CSS aspect-ratio on images/containers, and use Next.js next/font.",
     });
   }
@@ -98,7 +130,7 @@ function buildSummary(fromMs, toMs) {
     const el = lcpEvent?.data?.attribution?.element || "hero element";
     suggestions.push({
       area: "LCP",
-      title: `Slow Largest Contentful Paint (${Math.round(vitals.LCP.p75)}ms) on ${el}`,
+      title: `Slow LCP (${Math.round(vitals.LCP.p75)}ms) on ${el}`,
       fix: "Add priority={true} to above-the-fold Next.js <Image> and defer non-critical scripts.",
     });
   }
@@ -106,13 +138,13 @@ function buildSummary(fromMs, toMs) {
     suggestions.push({
       area: "Responsiveness (INP / Long Tasks)",
       title: `Main thread blocked for ${blockingMs}ms across ${longTasks.length} long tasks`,
-      fix: "Code-split heavy components with React.lazy() or next/dynamic.",
+      fix: "Code-split heavy React/Next.js components with React.lazy() or next/dynamic.",
     });
   }
   if (errors.length > 0) {
     suggestions.push({
       area: "JS Errors",
-      title: `${errors.length} client error(s) in selected timeframe`,
+      title: `${errors.length} client error(s) captured`,
       fix: `Wrap unstable subtrees in a React ErrorBoundary. Latest: "${errors[errors.length - 1]?.data?.message}".`,
     });
   }
@@ -125,62 +157,33 @@ function buildSummary(fromMs, toMs) {
   }
 
   return {
+    apps: [...appsMap.entries()].map(([id, label]) => ({ id, label })),
     score,
     vitals,
     blockingMs,
     errorCount: errors.length,
     totalHits: topUrls.reduce((s, u) => s + u.hits, 0),
     topUrls,
-    recentErrors: errors.slice(-8).reverse(),
+    recentErrors: errors.slice(-10).reverse(),
     recentNetwork: filtered
       .filter((e) => e.type === "network")
-      .slice(-8)
+      .slice(-10)
       .reverse(),
     suggestions,
   };
 }
 
-http
-  .createServer((req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    if (req.method === "OPTIONS") return res.writeHead(204).end();
-
-    const reqUrl = new URL(req.url, "http://localhost:4000");
-
-    if (reqUrl.pathname === "/" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/html" });
-      return res.end(`<!doctype html>
-<html>
-<body style="font-family: sans-serif; padding: 24px;">
-  <h2>Local Monitor Test Page</h2>
-  <p><a href="/dashboard">Open Grafana-like Dashboard &rarr;</a></p>
-  <div id="shift-box" style="height: 0;"></div>
-  <button onclick="history.pushState({}, '', '/checkout')">Visit /checkout</button>
-  <button onclick="history.pushState({}, '', '/pricing')">Visit /pricing</button>
-  <button onclick="history.pushState({}, '', '/')">Visit /</button>
-  <button onclick="console.error('Test console error')">Trigger console.error</button>
-  <button onclick="setTimeout(() => { throw new Error('Test uncaught error'); }, 0)">Trigger Uncaught Error</button>
-  <button onclick="fetch('/api-test').catch(() => {})">Trigger 404 Fetch</button>
-  <button onclick="document.getElementById('shift-box').style.height='120px'">Trigger Layout Shift (CLS)</button>
-  <script src="/monitor.js" data-endpoint="http://localhost:4000/ingest" data-app-id="local-test" defer></script>
-</body>
-</html>`);
-    }
-
-    if (reqUrl.pathname === "/dashboard" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/html" });
-      return res.end(`<!doctype html>
+const DASHBOARD_HTML = `<!doctype html>
 <html>
 <head>
-  <title>Local Observability Dashboard</title>
+  <title>SPA Observability Dashboard</title>
   <style>
     body { margin: 0; font-family: system-ui, sans-serif; background: #111217; color: #d8d9da; padding: 20px; }
     .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    button, input { background: #181b1f; color: #d8d9da; border: 1px solid #2c3235; border-radius: 4px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+    button, input, select { background: #181b1f; color: #d8d9da; border: 1px solid #2c3235; border-radius: 4px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
     button.active { background: #1f60c4; border-color: #5794f2; color: #fff; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
     .card { background: #181b1f; border: 1px solid #2c3235; border-radius: 6px; padding: 14px; }
     .label { font-size: 12px; color: #8e9297; text-transform: uppercase; }
     .val { font-size: 24px; font-weight: 600; margin-top: 6px; }
@@ -189,16 +192,15 @@ http
     .item { padding: 8px 0; border-bottom: 1px solid #2c3235; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
     .item:last-child { border-bottom: none; }
     code { background: #22252b; padding: 2px 5px; border-radius: 4px; }
-    a { color: #5794f2; text-decoration: none; font-size: 13px; }
   </style>
 </head>
 <body>
   <div class="top">
-    <div>
-      <h2 style="margin:0;">Frontend Health &amp; Telemetry</h2>
-      <a href="/">&larr; Back to Test Generator</a>
-    </div>
+    <h2 style="margin:0;">SPA Health &amp; Web Vitals</h2>
     <div class="controls">
+      <select id="appSelect" onchange="refresh()">
+        <option value="all">All Apps</option>
+      </select>
       <button onclick="setRange(30, this)" class="active">Last 30m</button>
       <button onclick="setRange(60, this)">Last 1h</button>
       <button onclick="setRange(360, this)">Last 6h</button>
@@ -208,16 +210,12 @@ http
       <button onclick="applyCustom()">Custom</button>
     </div>
   </div>
-  <div id="app">Loading...</div>
+  <div id="app">Waiting for telemetry from your React/Next.js app...</div>
   <script>
-    let mode = 'preset';
-    let minutes = 30;
-    let customFrom = null;
-    let customTo = null;
+    let mode = 'preset', minutes = 30, customFrom = null, customTo = null;
 
     function setRange(mins, btn) {
-      mode = 'preset';
-      minutes = mins;
+      mode = 'preset'; minutes = mins;
       document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       refresh();
@@ -227,21 +225,27 @@ http
       const f = document.getElementById('fromInput').value;
       const t = document.getElementById('toInput').value;
       if (!f || !t) return alert('Select both From and To dates.');
-      mode = 'custom';
-      customFrom = new Date(f).getTime();
-      customTo = new Date(t).getTime();
+      mode = 'custom'; customFrom = new Date(f).getTime(); customTo = new Date(t).getTime();
       document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
       refresh();
     }
 
     const fmt = (k, v) => v === null ? '—' : k === 'CLS' ? v.toFixed(3) : Math.round(v) + ' ms';
+    // Telemetry comes from untrusted browsers: escape everything rendered via innerHTML.
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
     async function refresh() {
+      const appSelect = document.getElementById('appSelect');
       const to = mode === 'custom' ? customTo : Date.now();
       const from = mode === 'custom' ? customFrom : to - minutes * 60 * 1000;
-      const d = await (await fetch(\`/api/summary?from=\${from}&to=\${to}\`)).json();
-      const scoreCls = d.score >= 85 ? 'good' : d.score >= 60 ? 'warn' : 'poor';
+      const d = await (await fetch(\`/api/summary?from=\${from}&to=\${to}&appId=\${encodeURIComponent(appSelect.value)}\`)).json();
 
+      const existing = new Set([...appSelect.options].map(o => o.value));
+      for (const a of d.apps || []) {
+        if (!existing.has(a.id)) appSelect.add(new Option(a.label, a.id));
+      }
+
+      const scoreCls = d.score >= 85 ? 'good' : d.score >= 60 ? 'warn' : 'poor';
       document.getElementById('app').innerHTML = \`
         <div class="grid">
           <div class="card"><div class="label">Health Score</div><div class="val \${scoreCls}">\${d.score} / 100</div></div>
@@ -255,21 +259,21 @@ http
         <div class="card" style="margin-bottom:12px;">
           <div class="label" style="margin-bottom:8px;">Improvement Suggestions</div>
           \${d.suggestions.length ? d.suggestions.map(s => \`
-            <div class="item" style="display:block;"><strong>[\${s.area}] \${s.title}</strong><br/><span style="color:#9fa3a8;">Fix: \${s.fix}</span></div>
+            <div class="item" style="display:block;"><strong>[\${esc(s.area)}] \${esc(s.title)}</strong><br/><span style="color:#9fa3a8;">Fix: \${esc(s.fix)}</span></div>
           \`).join('') : '<div class="item good">All tracked metrics look healthy.</div>'}
         </div>
         <div class="split">
           <div class="card">
             <div class="label" style="margin-bottom:8px;">Top Visited URLs</div>
-            \${d.topUrls.map(u => \`<div class="item"><code>\${u.url}</code><span><strong>\${u.hits}</strong> hits · \${u.errors} err</span></div>\`).join('') || '<div class="item">No page hits yet</div>'}
+            \${d.topUrls.map(u => \`<div class="item"><code>\${esc(u.url)}</code><span><strong>\${u.hits}</strong> hits · \${u.errors} err</span></div>\`).join('') || '<div class="item">No page hits yet</div>'}
           </div>
           <div class="card">
             <div class="label" style="margin-bottom:8px;">Recent Errors</div>
-            \${d.recentErrors.map(e => \`<div class="item"><span><code>\${e.data.kind || 'error'}</code> \${e.data.message}</span><span>\${e.url}</span></div>\`).join('') || '<div class="item">None</div>'}
+            \${d.recentErrors.map(e => \`<div class="item"><span><code>\${esc(e.data.kind || 'error')}</code> \${esc(e.data.message)}</span><span>\${esc(e.url)}</span></div>\`).join('') || '<div class="item">None</div>'}
           </div>
           <div class="card">
             <div class="label" style="margin-bottom:8px;">Recent Network Calls</div>
-            \${d.recentNetwork.map(n => \`<div class="item"><span><code>\${n.data.status || 'ERR'}</code> \${n.data.target}</span><span>\${n.data.duration}ms</span></div>\`).join('') || '<div class="item">None</div>'}
+            \${d.recentNetwork.map(n => \`<div class="item"><span><code>\${esc(n.data.status || 'ERR')}</code> \${esc(n.data.target)}</span><span>\${esc(n.data.duration)}ms</span></div>\`).join('') || '<div class="item">None</div>'}
           </div>
         </div>
       \`;
@@ -278,35 +282,68 @@ http
     setInterval(refresh, 2500);
   </script>
 </body>
-</html>`);
+</html>`;
+
+http
+  .createServer((req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") return res.writeHead(204).end();
+
+    const reqUrl = new URL(req.url, `http://localhost:${PORT}`);
+
+    if (
+      (reqUrl.pathname === "/" || reqUrl.pathname === "/dashboard") &&
+      req.method === "GET"
+    ) {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return res.end(DASHBOARD_HTML);
     }
 
     if (reqUrl.pathname === "/api/summary" && req.method === "GET") {
       const toMs = Number(reqUrl.searchParams.get("to")) || Date.now();
       const fromMs =
         Number(reqUrl.searchParams.get("from")) || toMs - 30 * 60 * 1000;
+      const appId = reqUrl.searchParams.get("appId") || "all";
       res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify(buildSummary(fromMs, toMs)));
+      return res.end(JSON.stringify(buildSummary(fromMs, toMs, appId)));
     }
 
-    if (reqUrl.pathname === "/monitor.js") {
-      if (!fs.existsSync("./dist/monitor.global.js")) {
+    if (reqUrl.pathname === "/monitor.js" && req.method === "GET") {
+      if (!fs.existsSync(MONITOR_JS)) {
         res.writeHead(500, { "Content-Type": "text/plain" });
         return res.end(
-          'Missing dist/monitor.global.js — run "npx tsup" first.',
+          'Missing dist/monitor.global.js — run "npm run build" first.',
         );
       }
       res.writeHead(200, { "Content-Type": "application/javascript" });
-      return fs.createReadStream("./dist/monitor.global.js").pipe(res);
+      return fs.createReadStream(MONITOR_JS).pipe(res);
     }
 
     if (reqUrl.pathname === "/ingest" && req.method === "POST") {
       let body = "";
-      req.on("data", (chunk) => (body += chunk));
+      let size = 0;
+      req.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          res.writeHead(413).end();
+          req.destroy();
+          return;
+        }
+        body += chunk;
+      });
       req.on("end", () => {
+        if (res.headersSent) return;
         try {
           const batch = JSON.parse(body);
-          events.push(...(Array.isArray(batch) ? batch : [batch]));
+          const valid = (Array.isArray(batch) ? batch : [batch])
+            .map(sanitizeEvent)
+            .filter(Boolean);
+          events.push(...valid);
+          if (events.length > MAX_EVENTS) {
+            events.splice(0, events.length - MAX_EVENTS);
+          }
         } catch {}
         res.writeHead(204).end();
       });
@@ -315,8 +352,6 @@ http
 
     res.writeHead(404).end("Not found");
   })
-  .listen(4000, () =>
-    console.log(
-      "Test page: http://localhost:4000 | Dashboard: http://localhost:4000/dashboard",
-    ),
+  .listen(PORT, () =>
+    console.log(`SPA Monitor Dashboard running on http://localhost:${PORT}`),
   );

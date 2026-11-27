@@ -10,7 +10,7 @@ It is designed to be integrated into any web application by adding a single scri
 - Long main-thread tasks (duration over 50 ms)
 - JavaScript and unhandled promise errors
 - `console.error` calls
-- Fetch/XHR network activity
+- Fetch and XMLHttpRequest network activity
 - Page views and client-side SPA route changes
 - Web-vitals attribution data for suggested fixes
 
@@ -30,7 +30,7 @@ npm install
 Build the browser monitoring script:
 
 ```bash
-npx tsup
+npm run build
 ```
 
 This generates `dist/monitor.global.js`.
@@ -40,13 +40,10 @@ This generates `dist/monitor.global.js`.
 Start the telemetry server and dashboard:
 
 ```bash
-node server.mjs
+npm start
 ```
 
-Open:
-
-- Test page: http://localhost:4000
-- Dashboard: http://localhost:4000/dashboard
+Open the dashboard at http://localhost:4000 (also served at `/dashboard`). Set `PORT` to use a different port.
 
 The dashboard refreshes every 2.5 seconds and supports preset or custom time ranges.
 
@@ -83,6 +80,46 @@ For a deployed website, host `dist/monitor.global.js` on a CDN or static server,
 
 The monitoring script can also be included by a server-side template or injected by a tag manager. It must run in a browser context.
 
+`data-endpoint` may be relative (for example `/web-monitor/ingest`). Telemetry is sent as `text/plain` JSON, so cross-origin requests need no CORS preflight.
+
+## Next.js Integration
+
+Sites that send a Content-Security-Policy (CSP) header usually block `http://localhost:4000` in both `script-src` and `connect-src`, and `upgrade-insecure-requests` rewrites `http://` requests to `https://`. When that happens, nothing reaches the dashboard. The simplest fix is to serve everything from the site's own origin, so `'self'` covers it and no CSP change is needed:
+
+1. Copy the bundle into the Next.js app's `public/` folder (rebuild and re-copy after changes):
+
+   ```bash
+   cp dist/monitor.global.js ../my-next-app/public/js/web-monitor.js
+   ```
+
+2. Proxy the ingest endpoint in `next.config.ts`:
+
+   ```ts
+   async rewrites() {
+     return [
+       {
+         source: "/web-monitor/ingest",
+         destination: `${process.env.WEB_MONITOR_URL ?? "http://localhost:4000"}/ingest`,
+       },
+     ];
+   },
+   ```
+
+3. Load the script once from the root layout (or a shared scripts component):
+
+   ```tsx
+   import Script from "next/script";
+
+   <Script
+     src="/js/web-monitor.js"
+     data-endpoint="/web-monitor/ingest"
+     data-app-id="my-next-app-local"
+     strategy="afterInteractive"
+   />
+   ```
+
+Alternatively, keep loading from port 4000 and add `http://localhost:4000` to both `script-src` and `connect-src`. Note that Next.js only runs a raw `<script>` tag that is in the server-rendered HTML; one added by a client component never executes, so use `next/script`.
+
 ## API
 
 ### `POST /ingest`
@@ -107,9 +144,9 @@ Example batch:
 
 The collector flushes queued events when 10 events are pending, every 5 seconds, or when the page becomes hidden.
 
-### `GET /api/summary?from=<ms>&to=<ms>`
+### `GET /api/summary?from=<ms>&to=<ms>&appId=<id>`
 
-Returns the computed health summary for the requested Unix timestamp range.
+Returns the computed health summary for the requested Unix timestamp range, optionally filtered to one `appId` (default `all`).
 
 Example:
 
@@ -141,7 +178,8 @@ curl "http://localhost:4000/api/summary?from=1730000000000&to=1730003600000"
 ## Current Limitations
 
 - Telemetry is stored in memory and is cleared when the server restarts.
-- The sample server listens on port `4000`.
+- The sample server listens on port `4000` by default.
+- `/ingest` accepts bodies up to 1 MB and keeps the latest 10,000 valid events.
 - CORS is allowed for all origins in the demo server.
 - Metrics are calculated as 75th-percentile values per metric.
 - For production use, replace the in-memory store with a database or external telemetry pipeline and add authentication.
@@ -151,13 +189,13 @@ curl "http://localhost:4000/api/summary?from=1730000000000&to=1730003600000"
 Build in watch mode:
 
 ```bash
-npx tsup --watch
+npm run dev
 ```
 
 Then start the server in another terminal:
 
 ```bash
-node server.mjs
+npm start
 ```
 
 Rebuild after changing `src/monitor.ts` or `tsup.config.ts`.

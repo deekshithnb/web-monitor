@@ -1,14 +1,17 @@
 {
   "name": "web-monitor",
   "version": "1.0.0",
-  "main": "index.js",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "start": "node server.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Lightweight browser telemetry collector and local health dashboard",
   "dependencies": {
     "web-vitals": "^6.2.3"
   },
