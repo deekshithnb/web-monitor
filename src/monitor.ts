@@ -10,6 +10,8 @@ import {
 type TelemetryEvent = {
   type: "vital" | "longtask" | "error" | "network" | "pageview";
   appId: string;
+  env?: string;
+  release?: string;
   host: string;
   url: string;
   ts: number;
@@ -34,6 +36,11 @@ const ENDPOINT = new URL(
   location.href,
 ).href;
 const APP_ID = scriptEl?.dataset.appId || "local-app";
+const ENV = scriptEl?.dataset.env || undefined;
+const RELEASE = scriptEl?.dataset.release || undefined;
+// Optional write key for direct (cross-origin) ingest. When the site proxies
+// ingest through its own server, the proxy adds the key instead.
+const INGEST_KEY = scriptEl?.dataset.key || undefined;
 
 const origFetch = window.fetch.bind(window);
 const queue: TelemetryEvent[] = [];
@@ -46,6 +53,9 @@ const toTarget = (input: RequestInfo | URL): string => {
   if (input instanceof URL) return input.href;
   return input.url;
 };
+
+// Query strings can carry tokens, emails or order ids: never send them.
+const withoutQuery = (url: string) => url.split(/[?#]/)[0];
 
 const stringify = (v: unknown): string => {
   if (v instanceof Error) return `${v.name}: ${v.message}`;
@@ -71,6 +81,8 @@ const enqueue = (
   queue.push({
     type,
     appId: APP_ID,
+    env: ENV,
+    release: RELEASE,
     host: location.host,
     url: location.pathname,
     ts: Date.now(),
@@ -81,7 +93,10 @@ const enqueue = (
 
 const flush = () => {
   if (!queue.length) return;
-  const payload = JSON.stringify(queue.splice(0, queue.length));
+  const payload = JSON.stringify({
+    key: INGEST_KEY,
+    events: queue.splice(0, queue.length),
+  });
   // text/plain is a CORS-safelisted type, so cross-origin beacons are sent
   // without a preflight (application/json beacons are rejected by browsers).
   const sent =
@@ -157,11 +172,12 @@ const init = () => {
   // 4. Fetch tracing
   window.fetch = async (...args: Parameters<typeof fetch>) => {
     const start = performance.now();
-    let target = "";
+    let fullTarget = "";
     try {
-      target = toTarget(args[0]);
+      fullTarget = toTarget(args[0]);
     } catch {}
-    const track = !isOwnRequest(target);
+    const track = !isOwnRequest(fullTarget);
+    const target = withoutQuery(fullTarget);
     try {
       const res = await origFetch(...args);
       if (track) {
@@ -198,8 +214,9 @@ const init = () => {
     return (origOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
   } as typeof XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body) {
-    const target = xhrTargets.get(this) || "";
-    if (!isOwnRequest(target)) {
+    const fullTarget = xhrTargets.get(this) || "";
+    const target = withoutQuery(fullTarget);
+    if (!isOwnRequest(fullTarget)) {
       const start = performance.now();
       this.addEventListener("loadend", () => {
         enqueue("network", {

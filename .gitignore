@@ -8,3 +8,6 @@
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
+
+# local secrets
+.env

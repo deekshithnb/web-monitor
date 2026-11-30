@@ -1,201 +1,187 @@
 # Web Monitor
 
-Web Monitor is a lightweight frontend observability tool that collects browser performance and runtime telemetry and presents it in a local dashboard.
-
-It is designed to be integrated into any web application by adding a single script tag.
+Web Monitor is a lightweight, self-hosted observability tool. It collects browser real-user monitoring (RUM) data and server-side errors and upstream call timings from a web application, and presents them in one dashboard.
 
 ## What It Collects
 
-- Core Web Vitals: LCP, CLS, INP, FCP, and TTFB
-- Long main-thread tasks (duration over 50 ms)
-- JavaScript and unhandled promise errors
-- `console.error` calls
-- Fetch and XMLHttpRequest network activity
-- Page views and client-side SPA route changes
-- Web-vitals attribution data for suggested fixes
+**Browser** (`dist/monitor.global.js`, one script tag):
 
-The dashboard shows an overall health score, 75th-percentile vital metrics, blocking time, client errors, top URLs, recent errors, network calls, and improvement suggestions.
+- Core Web Vitals: LCP, CLS, INP, FCP, and TTFB, with attribution data for suggested fixes
+- Long main-thread tasks (duration over 50 ms)
+- JavaScript errors, unhandled promise rejections, and `console.error` calls
+- Fetch and XMLHttpRequest network activity (query strings are never sent)
+- Page views and client-side SPA route changes
+
+**Server** (any backend that posts events; see [Server Events](#server-events)):
+
+- Unhandled request and render errors (`server-error`)
+- Upstream call timings and failures, e.g. Magento GraphQL (`server-span`)
+
+The dashboard shows an overall health score, 75th-percentile vitals, blocking time, client and server errors, the slowest upstream calls, top URLs, recent errors and network calls, and improvement suggestions. It can be filtered by app, environment and time range.
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20.12 or newer
 - npm
+- Optional: MongoDB (for example a free MongoDB Atlas M0 cluster)
 
-## Installation
+## Setup
 
 ```bash
 npm install
-```
-
-Build the browser monitoring script:
-
-```bash
 npm run build
-```
-
-This generates `dist/monitor.global.js`.
-
-## Run the Local Monitor
-
-Start the telemetry server and dashboard:
-
-```bash
+cp .env.example .env
 npm start
 ```
 
-Open the dashboard at http://localhost:4000 (also served at `/dashboard`). Set `PORT` to use a different port.
+Open the dashboard at http://localhost:4000 (also served at `/dashboard`).
 
-The dashboard refreshes every 2.5 seconds and supports preset or custom time ranges.
+## Configuration
 
-## Integrate with an Existing Website
+Settings come from environment variables or a `.env` file (see [.env.example](.env.example)). Real environment variables override `.env`.
 
-Add this script to the page before the closing `</body>` tag:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `4000` | HTTP port |
+| `MONGODB_URI` | empty | MongoDB connection string. Empty keeps events in memory (lost on restart, latest 10,000 kept) |
+| `MONGODB_DB` | `web_monitor` | Database name |
+| `RETENTION_DAYS` | `14` | Events older than this are deleted automatically (TTL index) |
+| `INGEST_KEY` | empty | Shared secret required on `/ingest`. Empty accepts any sender (local only) |
+| `DASHBOARD_USER` / `DASHBOARD_PASSWORD` | `admin` / empty | Basic-auth login for the dashboard and `/api/summary`. Empty password = no login |
+
+The startup log shows which storage, ingest key and login settings are active.
+
+### MongoDB
+
+With `MONGODB_URI` set, events go to the `events` collection with these indexes:
+
+- `{ appId, env, ts }` and `{ ts }` for dashboard queries
+- a TTL index on `at` (a Date copy of `ts`) that removes events after `RETENTION_DAYS`
+
+On Atlas, add the server's IP to the cluster's network access list. At roughly 0.3–2 KB per event, the free 512 MB tier holds a few hundred thousand events; lower `RETENTION_DAYS` if it fills up.
+
+## Privacy
+
+Every event is scrubbed on the server before it is stored, whatever sent it:
+
+- Query strings and fragments are removed from `url`, `target`, `filename` and `referrer` fields
+- Email addresses become `[email]`
+- Card-like numbers that pass a Luhn check become `[card]`
+- `Bearer` / `Basic` tokens become `[token]`
+- Strings are capped at 2,000 characters and nested data at 5 levels
+
+The browser script also strips query strings from network targets before sending. Session replay is not collected.
+
+## Integrate with a Website
 
 ```html
 <script
-  src="http://localhost:4000/monitor.js"
-  data-endpoint="http://localhost:4000/ingest"
-  data-app-id="my-website"
-  defer
-></script>
-```
-
-The script uses:
-
-- `data-endpoint` — URL that receives telemetry batches
-- `data-app-id` — identifier used to distinguish applications or environments
-
-For a deployed website, host `dist/monitor.global.js` on a CDN or static server, then configure the endpoint to point to your ingestion API.
-
-## Example Integration
-
-```html
-<script
-  src="/assets/monitor.global.js"
+  src="https://monitor.example.com/monitor.js"
   data-endpoint="https://monitor.example.com/ingest"
-  data-app-id="store-production"
+  data-app-id="my-website"
+  data-env="production"
+  data-release="1.4.2"
+  data-key="<INGEST_KEY>"
   defer
 ></script>
 ```
 
-The monitoring script can also be included by a server-side template or injected by a tag manager. It must run in a browser context.
+| Attribute | Purpose |
+| --- | --- |
+| `data-endpoint` | URL that receives telemetry batches. May be relative, e.g. `/api/web-monitor/ingest` |
+| `data-app-id` | Identifies the application |
+| `data-env` | Environment shown and filterable on the dashboard |
+| `data-release` | Release or commit, shown next to errors |
+| `data-key` | Ingest key for direct cross-origin sending. Visible to anyone, so prefer a same-origin proxy that adds the key on the server (see below) |
 
-`data-endpoint` may be relative (for example `/web-monitor/ingest`). Telemetry is sent as `text/plain` JSON, so cross-origin requests need no CORS preflight.
+Telemetry is sent as `text/plain` JSON, so cross-origin requests need no CORS preflight. The script initialises only once, even if included twice.
 
 ## Next.js Integration
 
-Sites that send a Content-Security-Policy (CSP) header usually block `http://localhost:4000` in both `script-src` and `connect-src`, and `upgrade-insecure-requests` rewrites `http://` requests to `https://`. When that happens, nothing reaches the dashboard. The simplest fix is to serve everything from the site's own origin, so `'self'` covers it and no CSP change is needed:
+Sites with a Content-Security-Policy usually allow only `'self'` plus listed hosts. Serving everything through the site's own origin avoids CSP changes and keeps the ingest key off the browser:
 
-1. Copy the bundle into the Next.js app's `public/` folder (rebuild and re-copy after changes):
+1. **Script:** rewrite `/api/web-monitor/monitor.js` to `${WEB_MONITOR_URL}/monitor.js` in `next.config.ts`.
+2. **Ingest:** a route handler at `app/api/web-monitor/ingest/route.ts` forwards the body to `${WEB_MONITOR_URL}/ingest` with the `X-Web-Monitor-Key` header.
+3. **Mount once** with `next/script` (`strategy="afterInteractive"`), after analytics consent, with `data-endpoint="/api/web-monitor/ingest"`.
+4. **Server:** `instrumentation.ts` starts a background sender in `register()` and reports `onRequestError`; upstream helpers record `server-span` events.
 
-   ```bash
-   cp dist/monitor.global.js ../my-next-app/public/js/web-monitor.js
-   ```
+Only a raw `<script>` tag in server-rendered HTML runs in Next.js; one added from a client component never executes, so use `next/script`.
 
-2. Proxy the ingest endpoint in `next.config.ts`:
-
-   ```ts
-   async rewrites() {
-     return [
-       {
-         source: "/web-monitor/ingest",
-         destination: `${process.env.WEB_MONITOR_URL ?? "http://localhost:4000"}/ingest`,
-       },
-     ];
-   },
-   ```
-
-3. Load the script once from the root layout (or a shared scripts component):
-
-   ```tsx
-   import Script from "next/script";
-
-   <Script
-     src="/js/web-monitor.js"
-     data-endpoint="/web-monitor/ingest"
-     data-app-id="my-next-app-local"
-     strategy="afterInteractive"
-   />
-   ```
-
-Alternatively, keep loading from port 4000 and add `http://localhost:4000` to both `script-src` and `connect-src`. Note that Next.js only runs a raw `<script>` tag that is in the server-rendered HTML; one added by a client component never executes, so use `next/script`.
+With `cacheComponents`, reading the current time during a prerender is an error. Server senders should record durations with `performance.now()` and stamp `ts` only when sending, outside the request.
 
 ## API
 
 ### `POST /ingest`
 
-Accepts one event or an array of telemetry events.
-
-Example batch:
+Accepts one event, an array of events, or `{ "key": "...", "events": [...] }`. Requires `INGEST_KEY` (header `X-Web-Monitor-Key` or the `key` field) when set. Bodies over 1 MB are rejected with `413`; at most 500 events per batch are stored.
 
 ```json
 [
   {
     "type": "pageview",
     "appId": "my-website",
+    "env": "production",
+    "release": "1.4.2",
     "url": "/checkout",
     "ts": 1730000000000,
-    "data": {
-      "referrer": "https://example.com/cart"
-    }
+    "data": { "referrer": "https://example.com/cart" }
   }
 ]
 ```
 
-The collector flushes queued events when 10 events are pending, every 5 seconds, or when the page becomes hidden.
+The browser script flushes when 10 events are pending, every 5 seconds, and when the page is hidden.
 
-### `GET /api/summary?from=<ms>&to=<ms>&appId=<id>`
+### `GET /api/summary?from=<ms>&to=<ms>&appId=<id>&env=<env>`
 
-Returns the computed health summary for the requested Unix timestamp range, optionally filtered to one `appId` (default `all`).
+Returns the computed summary for the time range, optionally filtered by `appId` and `env` (default `all` for both). Requires the dashboard login when set.
 
-Example:
+### `GET /healthz`
 
-```bash
-curl "http://localhost:4000/api/summary?from=1730000000000&to=1730003600000"
-```
+Returns `ok`; useful for load balancer or uptime checks.
 
 ## Event Types
 
-| Type       | Description                        |
-| ---------- | ---------------------------------- |
-| `vital`    | Web-vitals metric and attribution  |
-| `longtask` | Browser long-task observation      |
-| `error`    | Window, console, or promise error  |
-| `network`  | Fetch status, failure, or duration |
-| `pageview` | Initial and SPA route page views   |
+| Type | Sent by | Description |
+| --- | --- | --- |
+| `vital` | Browser | Web-vitals metric and attribution |
+| `longtask` | Browser | Long main-thread task |
+| `error` | Browser | Window, console, or promise error |
+| `network` | Browser | Fetch/XHR status, failure, and duration |
+| `pageview` | Browser | Initial and SPA route page views |
+| `server-error` | Server | `data`: `message`, `name`, `stack`, `digest`, `kind`, `method`, `routePath`, `routeType` |
+| `server-span` | Server | `data`: `name`, `host`, `durationMs`, `ok`, `status`, `reason`, `message` |
+
+### Server Events
+
+Any backend can report by posting `server-error` and `server-span` events to `/ingest` with the `X-Web-Monitor-Key` header. Use the request path as `url` for errors and a readable call name (e.g. `"GraphQL request: getCart"`) as `data.name` for spans; the dashboard groups spans by name.
 
 ## Project Structure
 
 ```text
 .
-├── src/monitor.ts    # Browser telemetry script
-├── server.mjs        # In-memory ingestion server and dashboard
-├── tsup.config.ts    # Browser bundle configuration
-├── dist/             # Generated monitor.global.js bundle
-└── package.json
+├── src/monitor.ts      # Browser telemetry script
+├── server.mjs          # HTTP server: ingest, auth, dashboard routes
+├── lib/store.mjs       # MongoDB and in-memory storage
+├── lib/summary.mjs     # Health score, vitals, server summary, suggestions
+├── lib/scrub.mjs       # Personal-data scrubbing
+├── lib/dashboard.mjs   # Dashboard HTML
+├── tsup.config.ts      # Browser bundle configuration
+├── dist/               # Generated monitor.global.js bundle
+└── .env.example
 ```
 
 ## Current Limitations
 
-- Telemetry is stored in memory and is cleared when the server restarts.
-- The sample server listens on port `4000` by default.
-- `/ingest` accepts bodies up to 1 MB and keeps the latest 10,000 valid events.
-- CORS is allowed for all origins in the demo server.
-- Metrics are calculated as 75th-percentile values per metric.
-- For production use, replace the in-memory store with a database or external telemetry pipeline and add authentication.
+- Serve the monitor over HTTPS in production (for example behind Caddy or a load balancer); browsers block `http://` calls from `https://` pages unless they are proxied through the site.
+- The summary is computed from up to 50,000 events per request; very busy apps need pre-aggregation.
+- Browser and server events are not yet linked by trace IDs.
+- No session replay.
 
-## Development Notes
-
-Build in watch mode:
+## Development
 
 ```bash
-npm run dev
-```
-
-Then start the server in another terminal:
-
-```bash
-npm start
+npm run dev   # rebuild the browser script on change
+npm start     # in another terminal
 ```
 
 Rebuild after changing `src/monitor.ts` or `tsup.config.ts`.
