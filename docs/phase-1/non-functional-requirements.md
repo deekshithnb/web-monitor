@@ -1,0 +1,144 @@
+# PH1-04 – Non-Functional Requirements and Service Targets
+
+| Field | Value |
+| --- | --- |
+| Work item | PH1-04 |
+| Status | Draft. **These are requirements, not achieved results.** Nothing here has been measured on the product yet, except where marked *prototype evidence*. |
+
+ID scheme: `NFR-<AREA>-nn`. Areas:
+
+| Area | Covers |
+| --- | --- |
+| SDK | browser SDK |
+| SRV | server SDK |
+| ING | ingestion |
+| DSH | dashboard and query |
+| ALR | alerting |
+| REL | reliability |
+| SEC | security |
+| MNT | maintainability |
+| CMP | compatibility |
+
+Priorities are Must, Should or Could, with the same meaning as in [product requirements](product-requirements.md). The test environments below are referenced throughout this document.
+
+| ID | Test environment |
+| --- | --- |
+| TE-1 | **Mobile lab:** Chrome (current stable) with Lighthouse "mobile" settings (4× CPU slowdown, slow-4G throttling), reference test page set (static page, SPA with 10 route changes, page with 50 API calls) |
+| TE-2 | **Desktop lab:** same pages without throttling |
+| TE-3 | **Load lab:** k6 against a deployment on the "medium" profile ([capacity §3](capacity-and-volume-baseline.md#3-event-volume-throughput-and-storage-100-sampling)): 4 vCPU / 16 GB analytical node, 2 vCPU ingest |
+| TE-4 | **Synthetic dataset:** 50 M events generated with the capacity model distributions, 30 days |
+
+## 1. Review of the proposed baseline targets
+
+| Area | Proposed | Assessment | Adopted target |
+| --- | --- | --- | --- |
+| Browser SDK size | ≤ 15 KB gzip | Practical. *Prototype evidence:* `dist/monitor.global.js` is 19.3 KB minified, **7.2 KB gzip**, and already includes `web-vitals/attribution`, errors, fetch/XHR and navigation. The adopted target splits the budget into core and add-ons | Core ≤ 12 KB gzip; core + all first-party collectors ≤ 15 KB gzip (NFR-SDK-01) |
+| Main-thread overhead | ≤ 5 ms per page | "Per page" is ambiguous. Init can be measured; continuous overhead depends on traffic. Split into two measurable targets | Init ≤ 5 ms on TE-1; ongoing ≤ 1 ms per 10 events on TE-1 (NFR-SDK-02) |
+| Ingestion availability | 99.9% | Not achievable on a single-node self-hosted install (one reboot per month for patching already uses most of the budget). Define by deployment profile | 99.9% for the HA profile; 99.5% for the single-node profile; the SDK retry window masks short gaps (NFR-ING-01) |
+| Dashboard query latency | p95 < 3 s | Practical on rollups; not on raw scans over 30+ days | p95 < 3 s for ≤ 7-day ranges; p95 < 5 s for ≤ 90-day ranges using aggregates (NFR-DSH-01) |
+| Alert delivery | < 2 min | Practical with 1-minute rollups and a 60 s evaluation loop, if ingestion-to-query latency ≤ 30 s | p95 < 2 min from condition true to notification dispatched (NFR-ALR-01) |
+| Data integrity | Defined guarantees | Browser delivery is best-effort by nature (beacons can be lost when a tab is killed) | Defined in NFR-REL-01…04 |
+| Security | No secrets or sensitive payloads by default | Matches PRV-16 | NFR-SEC-01…03 |
+| SDK compatibility | Documented browser versions | Needs a concrete list | NFR-CMP-01 |
+| Scalability | Capacity targets from PH1-02 | — | NFR-ING-02 |
+
+## 2. Frontend SDK performance
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-SDK-01 | Bundle size | Must | Core ≤ 12 KB gzip; all first-party collectors ≤ 15 KB gzip; each framework integration ≤ 3 KB gzip | `size-limit` (or gzip of the build output) in CI | CI fails the build when exceeded | F-SDK-01, EXT-01 | Budget check present and green on main |
+| NFR-SDK-02 | Main-thread cost | Must | Init ≤ 5 ms; ongoing ≤ 1 ms per 10 events captured; 0 long tasks (> 50 ms) caused by the SDK | Chrome trace on TE-1 (attribute script time to the SDK bundle URL); median of 10 runs | Lab benchmark per release; compared with a page without the SDK | TE-1 | All three met on the 3 reference pages |
+| NFR-SDK-03 | Lazy, non-blocking init | Must | The SDK never runs before `DOMContentLoaded` unless configured; heavy work (serialization, compression) runs in `requestIdleCallback` or after `pagehide` with a timeout fallback | Code review + trace | Trace shows no SDK work in the critical rendering path | — | No SDK script time before FCP on TE-1 |
+| NFR-SDK-04 | Memory | Must | ≤ 1 MB retained heap after 30 min on the SPA reference page; buffers bounded (CAP-24, breadcrumbs ≤ 20) | Chrome heap snapshot | Soak test in Playwright (30 min, scripted navigation) | CAP-24 | Heap growth attributable to the SDK ≤ 1 MB |
+| NFR-SDK-05 | Network overhead | Must | ≤ 2 requests per page view on average on the static page; ≤ 5 KB transferred per page view (compressed) on the static page | Network log in Playwright | Lab benchmark | CAP-21, CAP-27 | Met on TE-2 |
+| NFR-SDK-06 | No CORS preflight | Must | 0 `OPTIONS` requests generated by the SDK | Network log | Playwright test with a cross-origin endpoint | INTG-03 | 0 preflights |
+| NFR-SDK-07 | Error-loop protection | Must | Same fingerprint reported ≤ 10 times per minute per page; total events ≤ 300 per page view (excess counted in EV-12) | Unit test + fixture page that throws in a loop | Automated | F-ERR-09 | Limits enforced |
+| NFR-SDK-08 | Transparent instrumentation | Must | Patched `fetch`/XHR return identical results, errors and timing behaviour (± 1 ms) to unpatched | Contract tests across input forms (string, URL, Request, AbortSignal, streams) | Automated in 3 browser engines | F-API-01/02 | 100% of the contract suite passes |
+| NFR-SDK-09 | Measurement accuracy | Must | Vitals within ± 10% of the browser's own value (DevTools/Lighthouse); API durations within ± 5 ms of the mock server's injected delay | Fixtures from [product requirements §4](product-requirements.md#4-metric-definitions) | Automated per release | M-01…M-15 | All fixtures within tolerance |
+| NFR-SDK-10 | Sampling | Must | Configured sample rate observed within ± 2% over 10,000 simulated sessions | Unit test with seeded random | Automated | CAP-20 | Met |
+
+## 3. Server SDK
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-SRV-01 | Request overhead | Must | ≤ 0.5 ms added per recorded call (p95); sending happens off the request path | Micro-benchmark | Automated | F-SDK-06 | Met |
+| NFR-SRV-02 | Failure isolation | Must | Collector unreachable or slow → 0 failed or delayed user requests; queue bounded (1,000), oldest dropped and counted | Fault-injection test | Automated | — | Met |
+| NFR-SRV-03 | Serverless compatibility | Should | ≤ 1% event loss on function freeze or shutdown on supported platforms (flush on `SIGTERM` and at the end of the invocation where the platform allows) | Counted events vs sent in a staging deploy | Pilot validation | OQ-14 | Met on the pilot platform |
+
+## 4. Ingestion performance
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-ING-01 | Availability | Must | 99.9% monthly (HA profile: ≥ 2 ingest instances, replicated store); 99.5% (single-node profile) | External probe every 30 s on `/healthz` plus the synthetic ingest success ratio | Production monitoring | NFR-MNT-07 | Measured monthly; reported |
+| NFR-ING-02 | Throughput | Must | Sustains the design EPS of the profile: 609 EPS (medium, single node) with p95 accept latency < 100 ms and error rate < 0.1% | k6 on TE-3 | Load test per release | CAP §3 | Met for 30 min sustained |
+| NFR-ING-03 | Payload limits | Must | Body ≤ 256 KB compressed / 1 MB decompressed; ≤ 500 events per request; event ≤ 16 KB | Unit + integration tests | Automated | SEC-06 | Oversize → 413; partial acceptance per event (CAP-29) |
+| NFR-ING-04 | Rate limiting and backpressure | Must | Per-key and per-IP token buckets; over-quota → 429 + `Retry-After`; global queue high-water mark → 503 + `Retry-After` | Integration test | Automated | CAP-28/30 | Correct codes and headers |
+| NFR-ING-05 | Timeouts | Must | Request read timeout 10 s; storage write timeout 5 s with retry; no request held longer than 15 s | Integration test | Automated | — | Met |
+| NFR-ING-06 | Duplicate handling | Must | Duplicate `event_id` within 24 h counted once in queries (≥ 99.9%) | Replay test with 10% duplicates | Automated | CAP-26 | Met |
+| NFR-ING-07 | Ingestion-to-query latency | Must | p95 ≤ 30 s from accepted to queryable | Synthetic marker events | Load test | NFR-ALR-01 | Met on TE-3 |
+| NFR-ING-08 | Processing correctness | Must | Scrubbing and enrichment applied to 100% of stored events; symbolication (when maps exist) p95 < 200 ms per error | Fixture corpus; timing | Automated | PRV-17, F-ERR-08 | 0 leaks in the corpus |
+
+## 5. Dashboard performance
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-DSH-01 | Query latency | Must | p95 < 3 s for ≤ 7-day ranges; p95 < 5 s for ≤ 90-day ranges, measured on TE-4 at the medium profile | Server-side query timing | Benchmark suite | F-DAT-04 | Met for every default view |
+| NFR-DSH-02 | Trace view | Should | Trace by id < 1 s; waterfall renders 1,000 spans at 60 fps scroll | Timing + browser profiler | Benchmark | F-TRC-07 | Met |
+| NFR-DSH-03 | Pagination and large results | Must | Lists paginated (cursor, page ≤ 100); group-bys limited to the top 1,000 groups with an "other" bucket | API contract test | Automated | — | No unbounded responses |
+| NFR-DSH-04 | Range guards | Must | Raw queries limited to the raw retention window; longer ranges served from aggregates automatically; query timeout 15 s with a clear error | Integration test | Automated | PRV-30/31 | Met |
+| NFR-DSH-05 | Concurrency | Should | 20 concurrent active users at the NFR-DSH-01 targets | k6 browser-like scenario | Load test | CAP-42 | Met |
+| NFR-DSH-06 | Caching | Should | Identical queries within 60 s served from a tenant-keyed cache | Cache hit metric | Automated | SEC-14 | Hit ratio visible |
+
+## 6. Alerting
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-ALR-01 | Alert latency | Should | p95 < 2 min from condition true to notification sent | Injected condition with timestamps | Automated end-to-end | NFR-ING-07 | Met over 50 runs |
+| NFR-ALR-02 | Noise control | Should | No duplicate notification for the same firing within the cooldown; resolved notification sent once | Integration test | Automated | F-ALR-04 | Met |
+| NFR-ALR-03 | Delivery retries | Should | Channel failures retried with backoff for up to 15 min; failures visible in alert history | Fault injection | Automated | EXT-04 | Met |
+
+## 7. Reliability
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-REL-01 | SDK failure isolation | Must | No exception from the SDK reaches the host page; every collector wrapped; SDK failure → SDK disables itself and reports once (EV-12) | Fault injection (throwing collectors, broken transport) | Automated | — | Host page unaffected in all cases |
+| NFR-REL-02 | Browser delivery expectation | Must | Best effort, at most once after dedup. Target ≥ 98% of events captured with consent granted on the reference pages reach storage under normal network conditions | Counted sent vs stored on TE-2 | Automated | CAP-21/25 | Met |
+| NFR-REL-03 | Server-side loss | Must | No *silent* loss: every dropped event is counted by reason (invalid, quota, overflow, storage failure) and visible per project | Metrics | Automated | CAP-29 | Counters present and correct |
+| NFR-REL-04 | Storage outage tolerance | Must | Single node: spill to local disk for ≥ 15 min at design EPS and replay automatically; HA/buffered profile: no loss for ≥ 1 h | Fault injection | Automated | CAP-40 | Met |
+| NFR-REL-05 | Graceful degradation | Must | Dashboard shows partial data with a banner when a store or aggregate is unavailable; ingest continues when the dashboard/API is down | Fault injection | Manual + automated | — | Met |
+| NFR-REL-06 | Backup and recovery | Must | Daily backups; RPO ≤ 24 h (single node) / ≤ 1 h (HA); RTO ≤ 4 h; restore tested every quarter | Restore drill | Runbook drill | PRV-36 | Drill passes |
+
+## 8. Security (non-functional)
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-SEC-01 | Safe defaults | Must | Default project config collects 0 DC-4/DC-5 fields | Fixture corpus | Automated | PRV-16 | 0 hits |
+| NFR-SEC-02 | Vulnerability hygiene | Must | 0 known critical/high vulnerabilities in shipped dependencies at release | `npm audit` / SCA in CI | Automated | SEC-21 | Gate green |
+| NFR-SEC-03 | Tenant isolation | Must | 0 cross-tenant results in the isolation test suite | Tests | Automated | SEC-13 | 0 failures |
+| NFR-SEC-04 | Secret scanning | Must | 0 secrets in repositories | Secret scanner in CI (e.g. gitleaks) | Automated | SEC-19 | Gate green |
+
+## 9. Maintainability
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-MNT-01 | TypeScript standards | Must | `strict: true`, no `any` in public types, ESLint + Prettier, ES2017 output for the SDK | CI | Automated | — | CI green |
+| NFR-MNT-02 | API versioning | Must | `/v1/` path versioning; breaking changes only in a new major; old major supported ≥ 12 months after a successor ships | OpenAPI diff check | CI | EXT-07 | Diff check present |
+| NFR-MNT-03 | Event schema versioning | Must | `schema` field on every event; ingest accepts the current and the previous major; additive changes are minor | Contract tests with fixtures per version | CI | F-DAT-01 | Fixtures for all supported versions pass |
+| NFR-MNT-04 | SDK versioning | Must | SemVer; changelog; `sdk_version` on every event; deprecations warned one minor in advance | Release checklist | Review | — | Followed |
+| NFR-MNT-05 | Automated testing | Must | ≥ 85% line coverage for the SDK core, ingest and query layer; end-to-end tests in Chromium, Firefox and WebKit | Coverage report | CI | — | Thresholds enforced |
+| NFR-MNT-06 | Modularity | Must | The core SDK has no framework imports; integrations are separate packages; dependency rules checked in CI | Dependency-cruiser or similar | CI | INTG-06 | Rules enforced |
+| NFR-MNT-07 | Observability of the platform itself | Must | Ingest and query services export metrics (requests, latency, drops by reason, queue depth, insert lag) in Prometheus/OpenMetrics format plus structured JSON logs | Endpoint check | Automated | — | Metrics endpoint documented |
+| NFR-MNT-08 | Documentation | Must | Every public API, configuration option and event type documented; architecture decisions recorded as ADRs | Docs review | Review | — | Present at release |
+
+## 10. Compatibility
+
+| ID | Description | Priority | Target | Measurement method | Validation approach | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-CMP-01 | Browser support | Must | Last 2 major versions of Chrome, Edge, Firefox, Safari (desktop + iOS), Samsung Internet. Older browsers: the SDK must load without errors and disable unsupported collectors | Playwright (3 engines) + BrowserStack-like matrix for Safari iOS/Samsung | CI + pre-release | AS-03 | No errors on any supported browser; documented support matrix |
+| NFR-CMP-02 | Vanilla JS / any site | Must | Works via script tag or ESM on a plain HTML site | Example app in CI | Automated | F-SDK-01 | Example passes |
+| NFR-CMP-03 | React | Should | Error boundary + router integration package | Example app | Automated | F-SDK-07 | Example passes |
+| NFR-CMP-04 | Next.js (App Router) | Should | Client mount recipe, same-origin proxy recipe, `instrumentation.ts` server recipe; works with `cacheComponents` and strict CSP with nonces | Pilot app + example | Pilot validation | F-SDK-07, INV | Pilot passes |
+| NFR-CMP-05 | Vue, Angular | Could | Integration packages | Example apps | Automated | F-SDK-07 | Not in the first release |
+| NFR-CMP-06 | Node server SDK | Must | Node 20 LTS and 22 LTS | CI matrix | Automated | F-SDK-06 | Green |
+
+Framework coverage is **not** a Phase 1 deliverable. Only the boundaries (NFR-MNT-06) and the core (NFR-CMP-02) are mandatory for the first release.
