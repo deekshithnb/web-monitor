@@ -21,3 +21,11 @@ The product needs ingest, processing, query, configuration, alerting and dashboa
 - Ingest scales by running more instances with `--role=ingest`.
 - A module that later needs independent scaling (e.g. symbolication) can be extracted, because it already talks through an interface.
 - **Risk:** boundaries erode without enforcement. The mitigation is NFR-MNT-06.
+
+## Amendment (Phase 2, 2026-12-10, still Proposed)
+
+Phase 2 refines this decision without changing it:
+
+- A third process role, `worker`, handles scheduled jobs (retention, deletions, issue roll-up, later alert evaluation). Leadership among workers uses a PostgreSQL advisory lock.
+- A future `processor` role exists only after a broker is introduced (ADR-0007).
+- The comparison against service-oriented and microservice styles is in [system-architecture §4](../../phase-2/system-architecture.md#4-architecture-style-evaluation).

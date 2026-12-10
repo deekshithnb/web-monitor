@@ -1,0 +1,259 @@
+openapi: 3.1.0
+info:
+  title: Observability Platform – Ingest API
+  version: 1.0.0-draft
+  description: >
+    Architecture contract (Phase 2). Telemetry ingestion for @obs SDKs, server
+    proxies and OpenTelemetry exporters. See
+    docs/phase-2/ingestion-and-processing-architecture.md.
+servers:
+  - url: https://ingest.example.com
+    description: Placeholder host
+tags:
+  - name: ingest
+  - name: config
+  - name: health
+paths:
+  /v1/ingest/events:
+    post:
+      tags: [ingest]
+      operationId: ingestEvents
+      summary: Submit a telemetry batch
+      description: >
+        Browser SDKs send `key` (public key) in the body and are origin-checked.
+        Server SDKs and same-origin proxies send `Authorization: Bearer sk_…`
+        with scope `ingest:events`. Events are accepted or rejected individually.
+      security:
+        - {}
+        - secretKey: []
+      parameters:
+        - in: header
+          name: Content-Encoding
+          required: false
+          schema: { type: string, enum: [gzip, identity] }
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema: { $ref: "../schemas/telemetry-batch.v1.schema.json" }
+          application/json:
+            schema: { $ref: "../schemas/telemetry-batch.v1.schema.json" }
+      responses:
+        "202":
+          description: Batch processed (possibly with rejected events)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IngestResult" }
+              example: { accepted: 4, rejected: [{ index: 2, reason: unknown_environment }] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "408": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RetryLater" }
+        "503": { $ref: "#/components/responses/RetryLater" }
+  /v1/traces:
+    post:
+      tags: [ingest]
+      operationId: ingestOtlpTraces
+      summary: OTLP/HTTP trace export
+      description: >
+        Standard OTLP/HTTP endpoint (protobuf or JSON encoding of
+        ExportTraceServiceRequest). Resource attribute `obs.app` selects the
+        application; `deployment.environment` (or `deployment.environment.name`)
+        selects the environment.
+      security:
+        - secretKey: []
+      requestBody:
+        required: true
+        content:
+          application/x-protobuf:
+            schema: { type: string, format: binary }
+          application/json:
+            schema: { type: object, description: "OTLP JSON ExportTraceServiceRequest" }
+      responses:
+        "200":
+          description: Export accepted; `partialSuccess` reports rejected spans per the OTLP specification
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  partialSuccess:
+                    type: object
+                    properties:
+                      rejectedSpans: { type: integer }
+                      errorMessage: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RetryLater" }
+        "503": { $ref: "#/components/responses/RetryLater" }
+  /v1/sdk-config/{publicKey}:
+    get:
+      tags: [config]
+      operationId: getSdkConfig
+      summary: Remote SDK configuration for a public key
+      parameters:
+        - in: path
+          name: publicKey
+          required: true
+          schema: { type: string, pattern: "^pk_(live|test)_[A-Za-z0-9]{24,48}$" }
+        - in: header
+          name: If-None-Match
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Current configuration
+          headers:
+            ETag: { schema: { type: string } }
+            Cache-Control: { schema: { type: string, example: "public, max-age=300" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SdkConfig" }
+        "304": { description: Not modified }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /v1/sourcemaps:
+    post:
+      tags: [ingest]
+      operationId: uploadSourceMaps
+      summary: Upload source maps for a release (CI)
+      security:
+        - secretKey: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [app, release, files]
+              properties:
+                app: { type: string }
+                release: { type: string, maxLength: 128 }
+                files:
+                  type: array
+                  maxItems: 500
+                  items: { type: string, format: binary }
+      responses:
+        "201": { description: Stored }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+  /v1/ingest/limits:
+    get:
+      tags: [ingest]
+      operationId: getIngestLimits
+      summary: Limits and quota usage for the calling secret key
+      security:
+        - secretKey: []
+      responses:
+        "200":
+          description: Limits
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rate, quota]
+                properties:
+                  rate: { type: object, properties: { requestsPerSecond: { type: integer }, burst: { type: integer } } }
+                  quota: { type: object, properties: { eventsPerDay: { type: [integer, "null"] }, usedToday: { type: integer } } }
+  /healthz:
+    get:
+      tags: [health]
+      operationId: healthz
+      responses: { "200": { description: Process alive } }
+  /readyz:
+    get:
+      tags: [health]
+      operationId: readyz
+      responses:
+        "200": { description: Ready }
+        "503": { description: Not ready (dependency down or queue above the high-water mark) }
+components:
+  securitySchemes:
+    secretKey:
+      type: http
+      scheme: bearer
+      description: "Secret project key `sk_live_…` with scopes (ingest:events, ingest:traces, sourcemaps:write)."
+  responses:
+    Problem:
+      description: RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RetryLater:
+      description: Retry after the indicated delay
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: "https://docs.example.com/errors/origin_not_allowed" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        requestId: { type: string }
+    IngestResult:
+      type: object
+      required: [accepted, rejected]
+      properties:
+        accepted: { type: integer, minimum: 0 }
+        rejected:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [index, reason]
+            properties:
+              index: { type: integer, minimum: 0 }
+              reason:
+                type: string
+                enum: [schema_invalid, unknown_type, event_too_large, unknown_environment, unknown_application, timestamp_out_of_range, duplicate, attribute_limit]
+    SdkConfig:
+      type: object
+      required: [version, enabled]
+      properties:
+        version: { type: integer }
+        enabled: { type: boolean, description: "Kill switch (PRV-24)" }
+        sampling:
+          type: object
+          properties:
+            sessions: { type: number, minimum: 0, maximum: 1 }
+            httpSuccess: { type: number, minimum: 0, maximum: 1 }
+        collectors:
+          type: object
+          additionalProperties: { type: boolean }
+        privacy:
+          type: object
+          properties:
+            queryParamAllowlist: { type: array, items: { type: string } }
+            excludeUrls: { type: array, items: { type: string, description: "regex source" } }
+            maskRules:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required: [pattern, replacement, fields]
+                properties:
+                  pattern: { type: string }
+                  flags: { type: string }
+                  replacement: { type: string }
+                  fields: { type: array, items: { type: string, enum: [url, message, stack, attributes, selector] } }
+        attributeSchema:
+          type: object
+          description: "Declared custom attribute names and types (F-CEV-04)"
+          additionalProperties: { type: string, enum: [string, number, boolean] }
+        userIdHashing:
+          type: object
+          description: "Present only when PRV-05b is enabled for the project"
+          properties:
+            enabled: { type: boolean }
+            saltVersion: { type: integer }

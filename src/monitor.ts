@@ -69,6 +69,45 @@ const stringify = (v: unknown): string => {
   return String(v);
 };
 
+// Name and stack of a thrown Error; the stack lets the dashboard group
+// errors and show where they happened.
+const errorDetails = (v: unknown) =>
+  v instanceof Error
+    ? { name: v.name, stack: v.stack?.split("\n").slice(0, 15).join("\n") }
+    : {};
+
+// Browser family + major version and OS only, never the full user agent.
+const detectBrowser = (ua: string) => {
+  const rules: [RegExp, string][] = [
+    [/Edg(?:e|A|iOS)?\/(\d+)/, "Edge"],
+    [/OPR\/(\d+)/, "Opera"],
+    [/SamsungBrowser\/(\d+)/, "Samsung Internet"],
+    [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"],
+    [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"],
+    [/Version\/(\d+).*Safari/, "Safari"],
+  ];
+  for (const [re, name] of rules) {
+    const m = re.exec(ua);
+    if (m) return `${name} ${m[1]}`;
+  }
+  return "Other";
+};
+
+const detectOs = (ua: string) => {
+  if (/iPhone|iPad|iPod/.test(ua)) return "iOS";
+  if (/Android/.test(ua)) return "Android";
+  if (/Windows/.test(ua)) return "Windows";
+  if (/CrOS/.test(ua)) return "ChromeOS";
+  if (/Mac OS X/.test(ua)) return "macOS";
+  if (/Linux/.test(ua)) return "Linux";
+  return "Other";
+};
+
+const BROWSER_INFO = {
+  browser: detectBrowser(navigator.userAgent),
+  os: detectOs(navigator.userAgent),
+};
+
 const pushBreadcrumb = (msg: string) => {
   breadcrumbs.push(`${new Date().toISOString()} ${msg}`);
   if (breadcrumbs.length > 20) breadcrumbs.shift();
@@ -146,17 +185,21 @@ const init = () => {
   // 3. Errors & console.error
   window.addEventListener("error", (e) =>
     enqueue("error", {
+      ...errorDetails(e.error),
       message: e.message,
       filename: e.filename,
       line: e.lineno,
+      ...BROWSER_INFO,
       breadcrumbs: [...breadcrumbs],
     }),
   );
 
   window.addEventListener("unhandledrejection", (e) =>
     enqueue("error", {
+      ...errorDetails(e.reason),
       message: stringify(e.reason),
       kind: "unhandledrejection",
+      ...BROWSER_INFO,
       breadcrumbs: [...breadcrumbs],
     }),
   );
@@ -165,7 +208,12 @@ const init = () => {
   console.error = (...args: unknown[]) => {
     const message = args.map(stringify).join(" ");
     pushBreadcrumb(`console.error: ${message.slice(0, 200)}`);
-    enqueue("error", { message: message.slice(0, 2000), kind: "console.error" });
+    enqueue("error", {
+      ...errorDetails(args.find((a) => a instanceof Error)),
+      message: message.slice(0, 2000),
+      kind: "console.error",
+      ...BROWSER_INFO,
+    });
     origError(...args);
   };
 

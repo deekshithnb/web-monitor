@@ -4,20 +4,31 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
-    "start": "node server.mjs"
+    "build:script": "tsup",
+    "dev": "tsup && next dev -p 4000",
+    "build": "tsup && next build",
+    "start": "next start -p 4000",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "Lightweight browser telemetry collector and local health dashboard",
+  "description": "Errors, traces, logs and performance telemetry for one site, with a Next.js dashboard",
   "dependencies": {
     "mongodb": "^6.22.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "web-vitals": "^6.2.3"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "tsup": "^8.5.1",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9"
   }
 }

@@ -1,0 +1,295 @@
+import { createHash, randomBytes } from "node:crypto";
+import { scrubText, scrubValue, stripQuery, stripUrlQueries } from "./scrub";
+import { getStore } from "./db";
+import { errorTitle } from "./format";
+import type { ErrorDoc, EventDoc, LogDoc, LogLevel, Source, SpanDoc } from "./types";
+
+// Turns ingest request bodies into stored documents. Two item formats are
+// accepted (docs/lean-v1/README.md §6):
+// - prototype items `{ type, appId, env, url, ts, data }`, sent by the current
+//   browser script and elementvape server code;
+// - lean v1 items `{ kind, ts, data }` inside `{ app, env, release, source, events }`.
+
+export const MAX_ITEMS = 500;
+
+const VITALS = new Set(["LCP", "CLS", "INP", "FCP", "TTFB"]);
+const LOG_LEVELS = new Set<LogLevel>(["debug", "info", "warn", "error"]);
+// All-zero ids mean "no trace" in W3C Trace Context.
+const TRACE_ID = /^(?!0{32})[0-9a-f]{32}$/;
+const SPAN_ID = /^(?!0{16})[0-9a-f]{16}$/;
+
+type Obj = Record<string, unknown>;
+
+export type Batch = { events: EventDoc[]; errors: ErrorDoc[]; spans: SpanDoc[]; logs: LogDoc[] };
+
+type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown };
+
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, max = 200) => (v === undefined || v === null || v === "" ? undefined : scrubText(v, max));
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const id = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : undefined);
+function obj(v: unknown) {
+  if (!isObj(v)) return undefined;
+  const scrubbed = scrubValue(v) as Obj;
+  // Empty objects would only take up space.
+  return Object.keys(scrubbed).length ? scrubbed : undefined;
+}
+const route = (v: unknown) => (v ? scrubText(stripQuery(v), 500) : undefined);
+
+function toDate(v: unknown) {
+  const ms = num(v);
+  // Ignore clocks that are badly wrong rather than storing nonsense times.
+  return ms && Math.abs(ms - Date.now()) < 7 * 86400_000 ? new Date(ms) : new Date();
+}
+
+/** Accepts a bare item, an array of items, or `{ key, events, ...defaults }`. */
+export function readBody(parsed: unknown): { key?: string; items: unknown[]; defaults: Defaults } {
+  if (Array.isArray(parsed)) return { items: parsed, defaults: {} };
+  if (isObj(parsed) && Array.isArray(parsed.events)) {
+    const { key, events, ...defaults } = parsed;
+    return { key: typeof key === "string" ? key : undefined, items: events, defaults };
+  }
+  return { items: [parsed], defaults: {} };
+}
+
+export function normalize(items: unknown[], defaults: Defaults): Batch {
+  const batch: Batch = { events: [], errors: [], spans: [], logs: [] };
+  for (const raw of items.slice(0, MAX_ITEMS)) {
+    if (!isObj(raw)) continue;
+    if (typeof raw.kind === "string") addItem(batch, raw, defaults);
+    else if (typeof raw.type === "string") addPrototypeItem(batch, raw, defaults);
+  }
+  return batch;
+}
+
+function base(raw: Obj, defaults: Defaults, source: Source) {
+  return {
+    app: str(raw.app ?? raw.appId ?? defaults.app, 100) ?? "unknown",
+    env: str(raw.env ?? defaults.env, 50) ?? "unknown",
+    release: str(raw.release ?? defaults.release, 100),
+    source,
+    ts: toDate(raw.ts),
+    host: str(raw.host),
+  };
+}
+
+function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
+  const data = isObj(raw.data) ? raw.data : {};
+  const source: Source = raw.type === "server-error" || raw.type === "server-span" ? "server" : "browser";
+  const ctx = { ...base(raw, defaults, source), route: route(raw.url) };
+
+  switch (raw.type) {
+    case "vital": {
+      const name = typeof data.name === "string" && VITALS.has(data.name) ? data.name : undefined;
+      const value = num(data.value);
+      if (!name || value === undefined) return;
+      batch.events.push({ ...ctx, type: "vital", name, value, rating: str(data.rating, 30), data: obj({ attribution: data.attribution }) });
+      return;
+    }
+    case "pageview":
+      batch.events.push({ ...ctx, type: "pageview", data: obj({ referrer: data.referrer }) });
+      return;
+    case "longtask":
+      batch.events.push({ ...ctx, type: "longtask", durationMs: num(data.duration), data: obj({ startTime: data.startTime }) });
+      return;
+    case "network": {
+      const status = num(data.status);
+      const failed = Boolean(data.error) || (status !== undefined && status >= 400);
+      batch.events.push({
+        ...ctx,
+        type: "network",
+        name: route(data.target),
+        status,
+        durationMs: num(data.duration),
+        ok: !failed,
+        data: obj({ error: data.error }),
+      });
+      return;
+    }
+    case "error":
+    case "server-error": {
+      const { name, message, stack, kind, browser, os, traceId: _traceId, ...rest } = data;
+      pushError(batch, {
+        ...ctx,
+        name: str(name, 100),
+        message: str(message, 2000) ?? "(no message)",
+        stack: cleanStack(stack),
+        kind: str(kind, 50) ?? (source === "browser" ? "error" : undefined),
+        browser: str(browser, 50),
+        os: str(os, 50),
+        route: route(data.routePath) ?? ctx.route,
+        // Set by senders that trace requests, so the issue can open its trace.
+        traceId: id(data.traceId, TRACE_ID),
+        data: obj(rest),
+      });
+      return;
+    }
+    case "server-span":
+      batch.spans.push({
+        ...ctx,
+        route: undefined,
+        spanId: newSpanId(),
+        name: str(data.name) ?? "unknown",
+        kind: "client",
+        durationMs: num(data.durationMs) ?? 0,
+        ok: data.ok !== false,
+        httpStatus: num(data.status),
+        upstream: true,
+        attrs: obj({ host: data.host, reason: data.reason, message: data.message }),
+      });
+      return;
+  }
+}
+
+function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
+  const data = isObj(raw.data) ? raw.data : {};
+  const source: Source = (raw.source ?? defaults.source) === "server" ? "server" : "browser";
+  const ctx = {
+    ...base(raw, defaults, source),
+    route: route(data.route),
+    sessionId: str(data.sessionId, 64),
+    traceId: id(data.traceId, TRACE_ID),
+  };
+
+  switch (raw.kind) {
+    case "event": {
+      const type = data.type;
+      if (type !== "vital" && type !== "pageview" && type !== "longtask" && type !== "network") return;
+      if (type === "vital" && !(typeof data.name === "string" && VITALS.has(data.name) && num(data.value) !== undefined)) return;
+      batch.events.push({
+        ...ctx,
+        type,
+        name: type === "network" ? route(data.name) : str(data.name, 100),
+        value: num(data.value),
+        rating: str(data.rating, 30),
+        status: num(data.status),
+        durationMs: num(data.durationMs),
+        ok: typeof data.ok === "boolean" ? data.ok : undefined,
+        data: obj(data.attrs),
+      });
+      return;
+    }
+    case "error":
+      pushError(batch, {
+        ...ctx,
+        name: str(data.name, 100),
+        message: str(data.message, 2000) ?? "(no message)",
+        stack: cleanStack(data.stack),
+        kind: str(data.errorKind, 50),
+        browser: str(data.browser, 50),
+        os: str(data.os, 50),
+        data: obj(data.attrs),
+      });
+      return;
+    case "span":
+      batch.spans.push({
+        ...ctx,
+        spanId: id(data.spanId, SPAN_ID) ?? newSpanId(),
+        parentSpanId: id(data.parentSpanId, SPAN_ID),
+        name: data.name ? stripUrlQueries(scrubText(data.name, 200)) : "unknown",
+        kind: str(data.spanKind, 20) ?? "internal",
+        durationMs: num(data.durationMs) ?? 0,
+        ok: data.ok !== false,
+        httpStatus: num(data.httpStatus),
+        upstream: data.upstream === true ? true : undefined,
+        attrs: obj(data.attrs),
+      });
+      return;
+    case "log": {
+      const level = LOG_LEVELS.has(data.level as LogLevel) ? (data.level as LogLevel) : "info";
+      const message = str(data.message, 4000);
+      if (!message) return;
+      batch.logs.push({ ...ctx, level, message, spanId: id(data.spanId, SPAN_ID), attrs: obj(data.attrs) });
+      return;
+    }
+  }
+}
+
+// Stack frames are "at fn (url:line:col)" (Chrome) or "fn@url:line:col"
+// (Firefox, Safari). Query strings in their script URLs can carry tokens or
+// a per-deploy id, so they are removed from frame lines.
+const FRAME_LINE = /^\s*at |@/;
+
+function cleanStack(stack: unknown) {
+  const text = str(stack, 8000);
+  return text
+    ?.split("\n")
+    .map((line) => (FRAME_LINE.test(line) ? line.replace(/\?[^\s:)]*/g, "") : line))
+    .join("\n");
+}
+
+function pushError(batch: Batch, e: Omit<ErrorDoc, "fingerprint">) {
+  // Without a stack, the script URL still separates groups.
+  const filename = typeof e.data?.filename === "string" ? e.data.filename : "";
+  batch.errors.push({ ...e, fingerprint: fingerprint(e.source, e.name, e.message, e.stack || filename) });
+}
+
+const newSpanId = () => randomBytes(8).toString("hex");
+
+// Groups occurrences of the same error: ids, numbers and line/column
+// positions are replaced so they do not split one problem into many issues.
+export function fingerprint(source: string, name = "", message: string, location = "") {
+  const normalizedMessage = message
+    .replace(/\b[0-9a-f]{8,}\b/gi, "<id>")
+    .replace(/\d+/g, "<n>")
+    .slice(0, 300);
+  const frames = location
+    .split("\n")
+    .map((line) => line.trim())
+    // Frame lines only (Chrome "at …", Firefox/Safari "fn@url"), or a bare
+    // script URL; not the "TypeError: …" message line.
+    .filter((line) => line.startsWith("at ") || line.includes("@") || /^https?:\/\//.test(line))
+    .slice(0, 3)
+    // Build hashes in chunk names change on every deploy.
+    .map((line) => line.replace(/:\d+(:\d+)?\)?$/, "").replace(/[0-9a-f]{8,}/gi, "<id>"))
+    .join("|");
+  return createHash("sha1").update(`${source}|${name}|${normalizedMessage}|${frames}`).digest("hex").slice(0, 16);
+}
+
+export async function writeBatch(batch: Batch) {
+  const s = await getStore();
+  const writes: Promise<unknown>[] = [];
+  if (batch.events.length) writes.push(s.events.insertMany(batch.events, { ordered: false }));
+  if (batch.spans.length) writes.push(s.spans.insertMany(batch.spans, { ordered: false }));
+  if (batch.logs.length) writes.push(s.logs.insertMany(batch.logs, { ordered: false }));
+  if (batch.errors.length) {
+    writes.push(s.errors.insertMany(batch.errors, { ordered: false }));
+    writes.push(s.issues.bulkWrite(batch.errors.map(issueUpsert), { ordered: false }));
+  }
+  await Promise.all(writes);
+}
+
+// One error occurrence updates its issue. An update pipeline is used so a
+// resolved issue can be reopened in the same write: only by an occurrence
+// newer than the resolution, so late-arriving old errors do not reopen it.
+// Ignored issues stay ignored. Strings go through $literal because values
+// starting with "$" would otherwise be read as field paths.
+function issueUpsert(e: ErrorDoc) {
+  const title = errorTitle(e.name, e.message).slice(0, 300);
+  const reopen = { $and: [{ $eq: ["$status", "resolved"] }, { $gt: [e.ts, "$resolvedAt"] }] };
+  const isLatest = { $gte: [e.ts, { $ifNull: ["$lastSeen", e.ts] }] };
+  const latest = (value: string | undefined, field: string) =>
+    value === undefined ? `$${field}` : { $cond: [isLatest, { $literal: value }, `$${field}`] };
+
+  return {
+    updateOne: {
+      filter: { app: e.app, env: e.env, fingerprint: e.fingerprint },
+      update: [
+        {
+          $set: {
+            title: { $ifNull: ["$title", { $literal: title }] },
+            source: { $ifNull: ["$source", e.source] },
+            firstSeen: { $min: [{ $ifNull: ["$firstSeen", e.ts] }, e.ts] },
+            count: { $add: [{ $ifNull: ["$count", 0] }, 1] },
+            lastRelease: latest(e.release, "lastRelease"),
+            lastRoute: latest(e.route, "lastRoute"),
+            lastSeen: { $max: [{ $ifNull: ["$lastSeen", e.ts] }, e.ts] },
+            status: { $cond: [reopen, "open", { $ifNull: ["$status", "open"] }] },
+            resolvedAt: { $cond: [reopen, "$$REMOVE", "$resolvedAt"] },
+          },
+        },
+      ],
+      upsert: true,
+    },
+  };
+}

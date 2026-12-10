@@ -1,0 +1,75 @@
+{
+  "schema": "1.0",
+  "key": "pk_live_8f3KqZ2mR7tW9xLp4vNc6bYh",
+  "sent_at": 1796900005000,
+  "sdk": { "name": "@obs/browser", "version": "1.0.0" },
+  "resource": { "app": "storefront", "environment": "production", "release": "2026.12.1+a1b2c3d", "runtime": "browser" },
+  "events": [
+    {
+      "id": "01938f2a-7c4e-7b1a-9d3e-2f6a8b0c1d2e",
+      "type": "page_view",
+      "ts": 1796900000000,
+      "session_id": "4f1c2b9e8a7d6c5b4a3f2e1d0c9b8a7f",
+      "page_view_id": "9a8b7c6d5e4f3a2b",
+      "route": "/product/[slug]",
+      "url_path": "/product/smok-novo-6",
+      "data": {
+        "navigation_type": "navigate",
+        "initial": true,
+        "referrer_origin": "https://www.google.com",
+        "timing": { "dns": 12.3, "connect": 30.1, "tls": 21.4, "request": 180.2, "response": 40.7, "dom_interactive": 1210.5, "dom_complete": 2390.4, "load": 2402.1, "transfer_bytes": 48211 }
+      }
+    },
+    {
+      "id": "01938f2a-7c4f-7b1a-9d3e-2f6a8b0c1d2f",
+      "type": "web_vital",
+      "ts": 1796900002500,
+      "session_id": "4f1c2b9e8a7d6c5b4a3f2e1d0c9b8a7f",
+      "page_view_id": "9a8b7c6d5e4f3a2b",
+      "route": "/product/[slug]",
+      "data": {
+        "name": "LCP", "value": 2310.4, "rating": "good", "navigation_type": "navigate",
+        "attribution": { "target": "main>section.hero>img.product-image", "url": "https://cdn.example.com/p/novo6.webp", "phases": { "ttfb": 233.0, "load_delay": 410.2, "load_duration": 980.1, "render_delay": 687.1 } }
+      }
+    },
+    {
+      "id": "01938f2a-7c50-7b1a-9d3e-2f6a8b0c1d30",
+      "type": "http_request",
+      "ts": 1796900003100,
+      "session_id": "4f1c2b9e8a7d6c5b4a3f2e1d0c9b8a7f",
+      "page_view_id": "9a8b7c6d5e4f3a2b",
+      "route": "/product/[slug]",
+      "sample_rate": 1,
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "data": {
+        "initiator": "fetch", "method": "POST", "host": "www.example.com", "path_template": "/graphql",
+        "status": 200, "outcome": "graphql_error", "duration_ms": 842.6, "response_bytes": 1840,
+        "graphql_operation": "AddToCart", "graphql_type": "mutation", "error_message": "Product is out of stock"
+      }
+    },
+    {
+      "id": "01938f2a-7c51-7b1a-9d3e-2f6a8b0c1d31",
+      "type": "error",
+      "ts": 1796900004200,
+      "session_id": "4f1c2b9e8a7d6c5b4a3f2e1d0c9b8a7f",
+      "page_view_id": "9a8b7c6d5e4f3a2b",
+      "route": "/product/[slug]",
+      "data": {
+        "mechanism": "onerror", "handled": false, "name": "TypeError",
+        "message": "Cannot read properties of undefined (reading 'price')",
+        "stack": "TypeError: Cannot read properties of undefined (reading 'price')\n    at Price (https://www.example.com/_next/static/chunks/app/product/page-3f2a.js:1:20481)",
+        "breadcrumbs": [ { "ts": 1796900003100, "category": "http", "message": "POST /graphql AddToCart graphql_error" } ]
+      }
+    },
+    {
+      "id": "01938f2a-7c52-7b1a-9d3e-2f6a8b0c1d32",
+      "type": "custom_event",
+      "ts": 1796900004300,
+      "session_id": "4f1c2b9e8a7d6c5b4a3f2e1d0c9b8a7f",
+      "page_view_id": "9a8b7c6d5e4f3a2b",
+      "route": "/product/[slug]",
+      "attrs": { "cart.items": 2, "checkout.step": "cart" },
+      "data": { "name": "cart.add_failed" }
+    }
+  ]
+}
