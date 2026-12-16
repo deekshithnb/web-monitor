@@ -11,6 +11,7 @@ const NAV = [
   { href: "/logs", label: "Logs" },
   { href: "/performance", label: "Performance" },
   { href: "/requests", label: "Requests" },
+  { href: "/alerts", label: "Alerts" },
 ] as const;
 
 export function Header({ current, title }: { current: (typeof NAV)[number]["href"]; title?: string }) {

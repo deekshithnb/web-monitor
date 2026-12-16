@@ -2,7 +2,7 @@
 
 Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
-Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps) and T5 (sessions) are done.
+Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
 
 ## What It Collects
 
@@ -16,6 +16,7 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 - Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
 - Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
+- Alerts: new issue, issue came back, error spike, slow pages and failing upstream calls, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
 - Readable stack traces: minified browser stacks are shown with the original file, line, function and surrounding code once the build's source maps are uploaded
 
 **Server** (any backend that posts to the ingest endpoint):
@@ -73,6 +74,11 @@ npm start
 | `SOURCEMAP_STORAGE` | `mongodb` | Where uploaded maps are kept: `mongodb` (GridFS, in the same database) or `s3` |
 | `SOURCEMAP_S3_BUCKET` | — | S3 bucket for maps. Region and credentials come from `AWS_REGION` and the server's IAM role (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) |
 | `SOURCEMAP_S3_PREFIX` | `sourcemaps/` | Key prefix inside the bucket |
+| `MONITOR_URL` | — | The dashboard's public address, for links in alert messages |
+| `SMTP_URL` | — | SMTP server for email alerts, e.g. `smtps://USER:PASSWORD@email-smtp.eu-west-1.amazonaws.com:465` |
+| `ALERT_EMAIL_FROM` | — | Sender address of alert emails |
+| `CRON_SECRET` | — | Protects `/api/alerts/check` for schedulers ([alerts guide](docs/alerts.md#how-checks-run)) |
+| `ALERT_CHECK_INTERVAL_SECONDS` | `60` | Seconds between alert checks on long-running servers (Docker, `npm start`); `0` = off |
 | `SOURCEMAP_S3_ENDPOINT` | — | Only for S3-compatible stores such as MinIO or Cloudflare R2 |
 
 ## Deploying
@@ -102,8 +108,10 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
+| `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
+| `GET/POST /api/alerts/check` | Runs the alert checks, for schedulers ([docs/alerts.md](docs/alerts.md#how-checks-run)) | `CRON_SECRET` |
 | `PUT/GET/DELETE /api/sourcemaps?app=&release=[&path=]` | Uploads, lists or deletes a release's source maps (`kit/scripts/upload-sourcemaps.mjs`) | `SOURCEMAP_KEY` |
 | `/monitor/v2.js` | Browser script (`/monitor.js` serves the same file for sites connected before v2) | No |
 | `/healthz` | Returns `ok` | No |
@@ -186,6 +194,8 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── page.tsx              # Overview dashboard
 │   ├── issues/               # Issues list, issue detail, status actions
 │   ├── sessions/             # Sessions list and session timeline
+│   ├── alerts/               # Alert rules, channels, history; settings actions
+│   ├── api/alerts/check/route.ts  # Alert checks for schedulers
 │   ├── traces/               # Traces list and trace timeline
 │   ├── logs/                 # Logs list
 │   ├── performance/          # Vitals per route, route detail
@@ -200,6 +210,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── overview.ts           # Overview aggregations
 │   ├── issues.ts             # Issue list, detail and status queries
 │   ├── sessions.ts           # Session list, session timeline, steps before an error
+│   ├── alerts/               # Rule kinds, checks, delivery (Slack, email, webhook), runner with lock
 │   ├── traces.ts             # Trace list, trace detail and timeline layout
 │   ├── logs.ts               # Logs list and volume chart
 │   ├── performance.ts        # Vitals per route, rating shares, route detail
@@ -212,6 +223,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   └── auth.ts, secrets.ts   # Session cookie and secret comparison
 ├── components/               # Header, filter bar, tables, bar chart, vital cards
 ├── proxy.ts                  # Requires the login cookie on dashboard pages
+├── instrumentation.ts        # Alert check timer on long-running servers
 ├── Dockerfile, docker-compose.yml, .env.template   # Self-hosting (docs/deploy.md)
 ├── kit/                      # Instrumentation kit copied into monitored apps (kit/README.md)
 ├── src/monitor.ts            # Browser script source

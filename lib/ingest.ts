@@ -336,6 +336,11 @@ function issueUpsert(e: ErrorDoc) {
             lastSeen: { $max: [{ $ifNull: ["$lastSeen", e.ts] }, e.ts] },
             status: { $cond: [reopen, "open", { $ifNull: ["$status", "open"] }] },
             resolvedAt: { $cond: [reopen, "$$REMOVE", "$resolvedAt"] },
+            // Server time, so alert checks are not misled by browser clocks.
+            // Issues from before this field existed take their firstSeen, so
+            // their next occurrence is not mistaken for a new issue.
+            createdAt: { $ifNull: ["$createdAt", { $ifNull: ["$firstSeen", "$$NOW"] }] },
+            reopenedAt: { $cond: [reopen, "$$NOW", "$reopenedAt"] },
           },
         },
       ],

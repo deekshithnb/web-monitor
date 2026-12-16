@@ -1,5 +1,16 @@
 import { MongoClient, MongoServerError, type Collection, type Db } from "mongodb";
-import type { ErrorDoc, EventDoc, IssueDoc, LogDoc, SourceMapDoc, SpanDoc } from "./types";
+import type {
+  AlertChannelDoc,
+  AlertEventDoc,
+  AlertRuleDoc,
+  AlertStateDoc,
+  ErrorDoc,
+  EventDoc,
+  IssueDoc,
+  LogDoc,
+  SourceMapDoc,
+  SpanDoc,
+} from "./types";
 
 export type Store = {
   db: Db;
@@ -9,7 +20,14 @@ export type Store = {
   spans: Collection<SpanDoc>;
   logs: Collection<LogDoc>;
   sourcemaps: Collection<SourceMapDoc>;
+  alertRules: Collection<AlertRuleDoc>;
+  alertChannels: Collection<AlertChannelDoc>;
+  alertEvents: Collection<AlertEventDoc>;
+  alertState: Collection<AlertStateDoc>;
 };
+
+/** Alert history is kept longer than telemetry, to compare incidents. */
+export const ALERT_HISTORY_DAYS = 90;
 
 const EXPIRING = ["events", "errors", "spans", "logs"] as const;
 
@@ -44,6 +62,10 @@ async function connect(): Promise<Store> {
     spans: db.collection("spans"),
     logs: db.collection("logs"),
     sourcemaps: db.collection("sourcemaps"),
+    alertRules: db.collection("alert_rules"),
+    alertChannels: db.collection("alert_channels"),
+    alertEvents: db.collection("alert_events"),
+    alertState: db.collection("alert_state"),
   };
   await ensureIndexes(store);
   return store;
@@ -107,6 +129,10 @@ async function ensureIndexes(s: Store) {
     // One map per script path and release; lookups also go by path alone.
     s.sourcemaps.createIndex({ app: 1, release: 1, path: 1 }, { unique: true }),
     s.sourcemaps.createIndex({ app: 1, path: 1, uploadedAt: -1 }),
+    // Alert checks find issues created or reopened since the last run.
+    s.issues.createIndex({ createdAt: 1 }, { partialFilterExpression: { createdAt: { $exists: true } } }),
+    s.issues.createIndex({ reopenedAt: 1 }, { partialFilterExpression: { reopenedAt: { $exists: true } } }),
+    s.alertEvents.createIndex({ firedAt: 1 }, { expireAfterSeconds: ALERT_HISTORY_DAYS * 86400 }),
     ...EXPIRING.map((name) => ensureTtl(s.db, name, ttlSeconds)),
   ]);
 }

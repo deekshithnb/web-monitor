@@ -18,6 +18,11 @@ Every copy needs the same three settings; the rest are optional. Generate the tw
 | `SOURCEMAP_S3_BUCKET` | With `s3` | S3 bucket for maps. Region and credentials come from `AWS_REGION` and the server's IAM role (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) |
 | `SOURCEMAP_S3_PREFIX` | No (`sourcemaps/`) | Key prefix inside the bucket |
 | `SOURCEMAP_S3_ENDPOINT` | No | Only for S3-compatible stores such as MinIO or Cloudflare R2 |
+| `MONITOR_URL` | No | The dashboard's public address, for links in alert messages |
+| `SMTP_URL` | For email alerts | SMTP server for email alerts, e.g. `smtps://USER:PASSWORD@email-smtp.eu-west-1.amazonaws.com:465` |
+| `ALERT_EMAIL_FROM` | For email alerts | Sender address of alert emails |
+| `CRON_SECRET` | On Vercel | Protects `/api/alerts/check` for schedulers ([alerts guide](alerts.md#how-checks-run)) |
+| `ALERT_CHECK_INTERVAL_SECONDS` | No (`60`) | Seconds between alert checks on long-running servers (Docker, `npm start`); `0` = off |
 
 `.env.template` in the repository lists the same variables with comments.
 

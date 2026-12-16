@@ -1,3 +1,5 @@
+import type { ObjectId } from "mongodb";
+
 // Documents stored in MongoDB (see docs/lean-v1/README.md §4). `ts` is a Date
 // so the TTL index can delete old documents and range queries can use it.
 
@@ -57,6 +59,9 @@ export type IssueDoc = {
   lastRoute?: string;
   /** Set while resolved; a later occurrence reopens the issue. */
   resolvedAt?: Date;
+  /** Server time the issue was created and last reopened, for alerts (browser clocks can be off). */
+  createdAt?: Date;
+  reopenedAt?: Date;
 };
 
 export type SpanDoc = Base & {
@@ -94,3 +99,67 @@ export type SourceMapDoc = {
   rawBytes: number;
   uploadedAt: Date;
 };
+
+// Alerts (docs/toolkit T6)
+
+export type AlertKind = "new_issue" | "reopened_issue" | "error_spike" | "vital_regression" | "upstream_failing";
+
+export type AlertRuleDoc = {
+  name: string;
+  kind: AlertKind;
+  enabled: boolean;
+  /** "all" or one environment. */
+  env: string;
+  /** Issues and error spikes: "all", "browser" or "server". */
+  source: "all" | Source;
+  channelIds: ObjectId[];
+  /** Minimum time between two alerts for the same rule and subject. */
+  cooldownMinutes: number;
+  params: {
+    windowMinutes?: number;
+    minCount?: number;
+    factor?: number;
+    vital?: string;
+    threshold?: number;
+    minSamples?: number;
+    failurePercent?: number;
+    minCalls?: number;
+    callName?: string;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+  lastFiredAt?: Date;
+};
+
+export type AlertChannelType = "slack" | "webhook" | "email";
+
+export type AlertChannelDoc = {
+  name: string;
+  type: AlertChannelType;
+  /** Slack incoming webhook or webhook URL. */
+  url?: string;
+  /** Webhooks: signs the body (X-Web-Monitor-Signature). */
+  secret?: string;
+  emails?: string[];
+  createdAt: Date;
+  updatedAt: Date;
+  lastDelivery?: { ok: boolean; at: Date; error?: string };
+};
+
+export type AlertDelivery = { channelId: ObjectId; name: string; type: AlertChannelType; ok: boolean; error?: string };
+
+export type AlertEventDoc = {
+  ruleId?: ObjectId;
+  ruleName: string;
+  kind: AlertKind | "test";
+  key: string;
+  title: string;
+  lines: string[];
+  /** Dashboard path, e.g. /issues/<id>. */
+  path?: string;
+  firedAt: Date;
+  deliveries: AlertDelivery[];
+};
+
+/** Run lock and last run ("run"), and last alert per rule and subject ("<ruleId>:<key>"). */
+export type AlertStateDoc = { _id: string; lockedUntil?: Date; lastRunAt?: Date; lastFiredAt?: Date };

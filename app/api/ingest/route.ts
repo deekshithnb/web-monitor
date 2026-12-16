@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { maybeRunAlertChecks } from "@/lib/alerts/run";
 import { normalize, readBody, writeBatch } from "@/lib/ingest";
 import { safeEqual } from "@/lib/secrets";
 
@@ -43,11 +45,19 @@ export async function POST(req: Request) {
     return reply(401);
   }
 
+  const batch = normalize(items, defaults);
   try {
-    await writeBatch(normalize(items, defaults));
+    await writeBatch(batch);
   } catch (err) {
     console.error("Failed to store telemetry:", err instanceof Error ? err.message : err);
     return reply(503);
+  }
+  // A new error may be a new issue or part of a spike: check alerts once the
+  // response is sent, so new-issue alerts go out within seconds even without
+  // a scheduler. Throttled to one check per 5 seconds.
+  if (batch.errors.length) {
+    const origin = new URL(req.url).origin;
+    after(() => maybeRunAlertChecks(origin).catch((err) => console.error("Alert check failed:", err)));
   }
   return reply(202);
 }

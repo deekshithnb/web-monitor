@@ -30,6 +30,9 @@ services:
       RETENTION_DAYS: ${RETENTION_DAYS:-14}
       STORAGE_LIMIT_MB: ${STORAGE_LIMIT_MB:-}
       SOURCEMAP_KEY: ${SOURCEMAP_KEY:-}
+      MONITOR_URL: ${MONITOR_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
 
 volumes:
   mongo-data:
