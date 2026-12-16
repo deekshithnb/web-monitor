@@ -15,11 +15,11 @@ type Base = {
   traceId?: string;
 };
 
-export type EventType = "vital" | "pageview" | "longtask" | "network";
+export type EventType = "vital" | "pageview" | "longtask" | "network" | "click";
 
 export type EventDoc = Base & {
   type: EventType;
-  /** Vital name (LCP, CLS, …) or network target. */
+  /** Vital name (LCP, CLS, …), network target, or the clicked element ("button#checkout"). */
   name?: string;
   value?: number;
   rating?: string;
@@ -79,4 +79,18 @@ export type LogDoc = Base & {
   message: string;
   spanId?: string;
   attrs?: Record<string, unknown>;
+};
+
+export type SourceMapDoc = {
+  app: string;
+  release: string;
+  /** URL path of the script the map belongs to, e.g. "/_next/static/chunks/a1b2.js". */
+  path: string;
+  /** Where the gzipped map is kept: a GridFS file name, or an S3 object key. */
+  storage: "mongodb" | "s3";
+  objectKey: string;
+  /** Gzipped size, as stored. */
+  bytes: number;
+  rawBytes: number;
+  uploadedAt: Date;
 };

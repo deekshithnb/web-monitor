@@ -17,6 +17,8 @@ const LOG_LEVELS = new Set<LogLevel>(["debug", "info", "warn", "error"]);
 // All-zero ids mean "no trace" in W3C Trace Context.
 const TRACE_ID = /^(?!0{32})[0-9a-f]{32}$/;
 const SPAN_ID = /^(?!0{16})[0-9a-f]{16}$/;
+// Random ids from the browser script; anything else is dropped.
+const SESSION_ID = /^[0-9a-zA-Z_-]{8,64}$/;
 
 type Obj = Record<string, unknown>;
 
@@ -70,6 +72,7 @@ function base(raw: Obj, defaults: Defaults, source: Source) {
     source,
     ts: toDate(raw.ts),
     host: str(raw.host),
+    sessionId: id(raw.sessionId, SESSION_ID),
   };
 }
 
@@ -87,8 +90,29 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
       return;
     }
     case "pageview":
-      batch.events.push({ ...ctx, type: "pageview", data: obj({ referrer: data.referrer }) });
+      batch.events.push({
+        ...ctx,
+        type: "pageview",
+        data: obj({ referrer: data.referrer, browser: str(data.browser, 50), os: str(data.os, 50) }),
+      });
       return;
+    case "click": {
+      const selector = str(data.selector, 120);
+      if (!selector) return;
+      const count = num(data.count);
+      batch.events.push({
+        ...ctx,
+        type: "click",
+        name: selector,
+        data: obj({
+          text: str(data.text, 40),
+          href: route(data.href),
+          count: count && count > 1 ? Math.min(Math.round(count), 1000) : undefined,
+          rage: data.rage === true ? true : undefined,
+        }),
+      });
+      return;
+    }
     case "longtask":
       batch.events.push({ ...ctx, type: "longtask", durationMs: num(data.duration), data: obj({ startTime: data.startTime }) });
       return;
@@ -159,14 +183,14 @@ function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const ctx = {
     ...base(raw, defaults, source),
     route: route(data.route),
-    sessionId: str(data.sessionId, 64),
+    sessionId: id(data.sessionId, SESSION_ID),
     traceId: id(data.traceId, TRACE_ID),
   };
 
   switch (raw.kind) {
     case "event": {
       const type = data.type;
-      if (type !== "vital" && type !== "pageview" && type !== "longtask" && type !== "network") return;
+      if (type !== "vital" && type !== "pageview" && type !== "longtask" && type !== "network" && type !== "click") return;
       if (type === "vital" && !(typeof data.name === "string" && VITALS.has(data.name) && num(data.value) !== undefined)) return;
       batch.events.push({
         ...ctx,

@@ -1,6 +1,8 @@
 import { ObjectId, type Filter } from "mongodb";
 import { getStore } from "./db";
 import { bucketStart, fillBuckets, firstParam, matchFilters, parseFilters, type Filters } from "./filters";
+import { stepsBefore } from "./sessions";
+import { createStackResolver, type ResolvedStack } from "./sourcemaps";
 import type { IssueDoc, IssueStatus, Source } from "./types";
 
 export const ISSUE_STATUSES: IssueStatus[] = ["open", "resolved", "ignored"];
@@ -118,6 +120,7 @@ type Facets = {
   os: { _id: string | null; n: number }[];
   releases: { _id: string | null; n: number }[];
   total: { n: number }[];
+  sessions: { n: number }[];
 };
 
 /** One issue with its occurrences in the selected range. */
@@ -139,6 +142,7 @@ export async function getIssue(id: ObjectId, filters: Filters) {
             os: breakdown("os"),
             releases: breakdown("release"),
             total: [{ $count: "n" }],
+            sessions: [{ $match: { sessionId: { $exists: true } } }, { $group: { _id: "$sessionId" } }, { $count: "n" }],
           },
         },
       ])
@@ -146,16 +150,41 @@ export async function getIssue(id: ObjectId, filters: Filters) {
     s.errors.find(match, { projection: { _id: 0 } }).sort({ ts: -1 }).limit(20).toArray(),
   ]);
 
+  // Browser stacks are minified; map them back to the original source.
+  // A failure here only costs the readable stack, not the page.
+  let stacks: (ResolvedStack | null)[] = [];
+  // What each visitor did just before the error, from their session.
+  const before = await Promise.all(
+    recent.map((e) =>
+      stepsBefore(e).catch((err) => {
+        console.error("Failed to load session steps:", err);
+        return [];
+      }),
+    ),
+  );
+  if (issue.source === "browser") {
+    const resolve = createStackResolver(issue.app);
+    stacks = await Promise.all(
+      recent.map((e) =>
+        resolve(e.stack, e.release).catch((err) => {
+          console.error("Failed to resolve stack:", err);
+          return null;
+        }),
+      ),
+    );
+  }
+
   const rows = (list: { _id: string | null; n: number }[]) => list.map((r) => ({ value: r._id ?? "unknown", n: r.n }));
   return {
     issue: { ...issue, id: issue._id.toHexString() },
     inRange: facets?.total[0]?.n ?? 0,
+    sessions: facets?.sessions[0]?.n ?? 0,
     chart: fillBuckets(filters, facets?.chart ?? []),
     routes: rows(facets?.routes ?? []),
     browsers: rows(facets?.browsers ?? []),
     os: rows(facets?.os ?? []),
     releases: rows(facets?.releases ?? []),
-    recent,
+    recent: recent.map((e, i) => ({ ...e, resolved: stacks[i] ?? null, before: before[i] ?? [] })),
   };
 }
 

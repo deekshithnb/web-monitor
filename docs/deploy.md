@@ -2,7 +2,7 @@
 
 Each project runs its own copy of web-monitor with its own MongoDB database ([ADR-0011](architecture/decisions/0011-self-hosted-toolkit.md)). Pick one of the three ways below, then connect your site with the [integration guide](integration-guide.md).
 
-Every copy needs the same three secrets and settings. Generate the two secrets with `openssl rand -hex 32` and keep them out of git.
+Every copy needs the same three settings; the rest are optional. Generate the two secrets with `openssl rand -hex 32` and keep them out of git.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
@@ -13,6 +13,11 @@ Every copy needs the same three secrets and settings. Generate the two secrets w
 | `MONITOR_NAME` | No (`Web Monitor`) | Name in the dashboard header, browser tab and sign-in page |
 | `RETENTION_DAYS` | No (`14`) | Days to keep events, errors, traces and logs. Issues are kept |
 | `STORAGE_LIMIT_MB` | No | Your MongoDB plan's storage size; the Overview then shows how full it is |
+| `SOURCEMAP_KEY` | No | Key build pipelines use to upload source maps ([kit README](../kit/README.md#source-maps)). Without it, uploads answer `503` |
+| `SOURCEMAP_STORAGE` | No (`mongodb`) | Where uploaded maps are kept: `mongodb` (GridFS, in the same database) or `s3` |
+| `SOURCEMAP_S3_BUCKET` | With `s3` | S3 bucket for maps. Region and credentials come from `AWS_REGION` and the server's IAM role (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) |
+| `SOURCEMAP_S3_PREFIX` | No (`sourcemaps/`) | Key prefix inside the bucket |
+| `SOURCEMAP_S3_ENDPOINT` | No | Only for S3-compatible stores such as MinIO or Cloudflare R2 |
 
 `.env.template` in the repository lists the same variables with comments.
 

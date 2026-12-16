@@ -4,6 +4,9 @@ import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/component
 import { parseFilters, RANGES, type Filters } from "@/lib/filters";
 import { errorTitle, formatBucket, formatCount, formatTime } from "@/lib/format";
 import { getIssue, parseIssueId } from "@/lib/issues";
+import { Timeline } from "@/components/Timeline";
+import { errorAnchor, sessionHref, type TimelineItem } from "@/lib/sessions";
+import type { ResolvedStack } from "@/lib/sourcemaps";
 import type { ErrorDoc, IssueStatus } from "@/lib/types";
 import { changeIssueStatus } from "../actions";
 
@@ -85,6 +88,7 @@ function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
       <section className="grid" aria-label="Summary">
         <FactCard label="Events in range" value={formatCount(d.inRange)} />
         <FactCard label="Events all time" value={formatCount(issue.count)} />
+        {issue.source === "browser" ? <FactCard label="Sessions affected" value={formatCount(d.sessions)} /> : null}
         <FactCard label="First seen" value={formatTime(issue.firstSeen)} />
         <FactCard label="Last seen" value={formatTime(issue.lastSeen)} />
         <FactCard label="Last release" value={issue.lastRelease ?? "—"} />
@@ -132,7 +136,9 @@ function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
 
 const DETAIL_FIELDS = ["digest", "method", "routeType", "renderSource", "filename", "line"] as const;
 
-function Occurrence({ e, open }: { e: ErrorDoc; open: boolean }) {
+type OccurrenceData = ErrorDoc & { resolved: ResolvedStack | null; before: TimelineItem[] };
+
+function Occurrence({ e, open }: { e: OccurrenceData; open: boolean }) {
   const breadcrumbs = Array.isArray(e.data?.breadcrumbs) ? (e.data.breadcrumbs as unknown[]).map(String) : [];
   const details = DETAIL_FIELDS.filter((k) => e.data?.[k] !== undefined && e.data?.[k] !== null).map(
     (k) => [k, String(e.data?.[k])] as const,
@@ -148,7 +154,26 @@ function Occurrence({ e, open }: { e: ErrorDoc; open: boolean }) {
         <p>
           <strong>{errorTitle(e.name, e.message)}</strong>
         </p>
-        {e.stack ? <pre>{e.stack}</pre> : <p className="muted">No stack trace was sent with this error.</p>}
+        {e.before.length ? (
+          <>
+            <h3>Before this error</h3>
+            <Timeline
+              items={[...e.before, { ts: e.ts, kind: "error", title: "This error", bad: true, key: `this-${errorAnchor(e)}` }]}
+              origin={e.ts}
+            />
+          </>
+        ) : null}
+        {e.sessionId ? (
+          <p>
+            {/* A full page load, so the browser scrolls to and highlights the error (:target). */}
+            <a href={sessionHref(e.sessionId, undefined, errorAnchor(e))}>Open the session</a>
+          </p>
+        ) : null}
+        {e.stack ? (
+          <Stack stack={e.stack} resolved={e.resolved} release={e.release} />
+        ) : (
+          <p className="muted">No stack trace was sent with this error.</p>
+        )}
         {details.length ? (
           <dl className="kv">
             {details.map(([k, v]) => (
@@ -164,7 +189,8 @@ function Occurrence({ e, open }: { e: ErrorDoc; open: boolean }) {
             <Link href={`/traces/${e.traceId}`}>Open the request trace</Link>
           </p>
         ) : null}
-        {breadcrumbs.length ? (
+        {/* Breadcrumbs travel inside the error, so they also cover sessions whose steps were not stored. */}
+        {breadcrumbs.length && !e.before.length ? (
           <>
             <h3>Breadcrumbs</h3>
             <pre>{breadcrumbs.join("\n")}</pre>
@@ -172,5 +198,85 @@ function Occurrence({ e, open }: { e: ErrorDoc; open: boolean }) {
         ) : null}
       </div>
     </details>
+  );
+}
+
+// The original stack when source maps were uploaded for the error's
+// release, with the minified one kept underneath.
+function Stack({ stack, resolved, release }: { stack: string; resolved: ResolvedStack | null; release?: string }) {
+  if (!resolved?.mapped) {
+    return (
+      <>
+        <pre>{stack}</pre>
+        {resolved?.missing.length ? (
+          <p className="muted stack-hint">
+            No source map for {release ? `release ${release}` : "these scripts"}, so this stack shows minified
+            code. Upload maps from the build with <code>upload-sourcemaps</code> (see the kit README).
+          </p>
+        ) : null}
+      </>
+    );
+  }
+  const frames = resolved.frames.filter((f) => f.url);
+  const top = frames.find((f) => f.original && !f.original.library && f.original.context);
+  return (
+    <>
+      {top?.original?.context ? <CodeContext position={top.original} /> : null}
+      <ol className="stack-frames">
+        {frames.map((f, i) =>
+          f.original ? (
+            <li key={i} className={f.original.library ? "muted" : undefined}>
+              {f.original.functionName ? (
+                <span className="stack-fn">{f.original.functionName}</span>
+              ) : (
+                <span className="muted" title="Name in the minified code">
+                  {f.fn ?? "(anonymous)"}
+                </span>
+              )}{" "}
+              <code>
+                {f.original.source}:{f.original.line}:{f.original.column}
+              </code>
+            </li>
+          ) : (
+            <li key={i} className="muted">
+              <code>{f.raw.trim()}</code>
+            </li>
+          ),
+        )}
+      </ol>
+      <details className="minified">
+        <summary className="muted">Minified stack</summary>
+        <pre>{stack}</pre>
+      </details>
+      {resolved.missing.length ? (
+        <p className="muted stack-hint">No source map for: {resolved.missing.join(", ")}</p>
+      ) : null}
+    </>
+  );
+}
+
+function CodeContext({ position }: { position: NonNullable<ResolvedStack["frames"][number]["original"]> }) {
+  const { context, source, line } = position;
+  if (!context) return null;
+  return (
+    <figure className="code-context">
+      <figcaption>
+        <code>
+          {source}:{line}
+        </code>
+      </figcaption>
+      <pre>
+        {context.lines.map((text, i) => {
+          const n = context.first + i;
+          return (
+            <span key={n} className={n === line ? "code-line current" : "code-line"}>
+              <span className="code-line-no">{n}</span>
+              {text || " "}
+              {"\n"}
+            </span>
+          );
+        })}
+      </pre>
+    </figure>
   );
 }

@@ -29,6 +29,7 @@ services:
       MONITOR_NAME: ${MONITOR_NAME:-Web Monitor}
       RETENTION_DAYS: ${RETENTION_DAYS:-14}
       STORAGE_LIMIT_MB: ${STORAGE_LIMIT_MB:-}
+      SOURCEMAP_KEY: ${SOURCEMAP_KEY:-}
 
 volumes:
   mongo-data:

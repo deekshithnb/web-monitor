@@ -1,5 +1,5 @@
 import { MongoClient, MongoServerError, type Collection, type Db } from "mongodb";
-import type { ErrorDoc, EventDoc, IssueDoc, LogDoc, SpanDoc } from "./types";
+import type { ErrorDoc, EventDoc, IssueDoc, LogDoc, SourceMapDoc, SpanDoc } from "./types";
 
 export type Store = {
   db: Db;
@@ -8,6 +8,7 @@ export type Store = {
   issues: Collection<IssueDoc>;
   spans: Collection<SpanDoc>;
   logs: Collection<LogDoc>;
+  sourcemaps: Collection<SourceMapDoc>;
 };
 
 const EXPIRING = ["events", "errors", "spans", "logs"] as const;
@@ -42,6 +43,7 @@ async function connect(): Promise<Store> {
     issues: db.collection("issues"),
     spans: db.collection("spans"),
     logs: db.collection("logs"),
+    sourcemaps: db.collection("sourcemaps"),
   };
   await ensureIndexes(store);
   return store;
@@ -99,6 +101,12 @@ async function ensureIndexes(s: Store) {
     // The Traces list reads request (kind "server") spans by time.
     s.spans.createIndex({ kind: 1, ts: -1 }),
     s.logs.createIndex({ traceId: 1 }),
+    // Session timelines and "sessions affected"; most documents have no session.
+    s.events.createIndex({ sessionId: 1, ts: 1 }, { partialFilterExpression: { sessionId: { $exists: true } } }),
+    s.errors.createIndex({ sessionId: 1, ts: 1 }, { partialFilterExpression: { sessionId: { $exists: true } } }),
+    // One map per script path and release; lookups also go by path alone.
+    s.sourcemaps.createIndex({ app: 1, release: 1, path: 1 }, { unique: true }),
+    s.sourcemaps.createIndex({ app: 1, path: 1, uploadedAt: -1 }),
     ...EXPIRING.map((name) => ensureTtl(s.db, name, ttlSeconds)),
   ]);
 }

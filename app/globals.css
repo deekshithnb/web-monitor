@@ -508,6 +508,64 @@ button.secondary {
   word-break: break-word;
 }
 
+/* Stack traces mapped back to the original source */
+.stack-frames {
+  margin: 8px 0;
+  padding-left: 24px;
+  font-size: 13px;
+}
+
+.stack-frames li {
+  padding: 2px 0;
+  word-break: break-word;
+}
+
+.stack-fn {
+  font-weight: 600;
+}
+
+.stack-hint {
+  font-size: 13px;
+}
+
+.code-context {
+  margin: 8px 0;
+}
+
+.code-context figcaption {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.occurrence-body .code-context pre {
+  white-space: pre;
+  word-break: normal;
+  padding: 8px 0;
+}
+
+.code-line {
+  display: block;
+  padding: 0 8px;
+}
+
+.code-line.current {
+  background: var(--poor-bg);
+}
+
+.code-line-no {
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: 12px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.minified summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+
 .kv {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -735,5 +793,70 @@ button.secondary {
 
   .waterfall-scale {
     grid-template-columns: minmax(90px, 40%) 1fr 1fr 56px;
+  }
+}
+
+/* Session timeline */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: 4.5em 5em 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: 80px;
+}
+
+.timeline-item:last-child {
+  border-bottom: none;
+}
+
+.timeline-item:target {
+  background: var(--poor-bg);
+  border-radius: 6px;
+}
+
+.timeline-item.kind-page {
+  margin-top: 6px;
+}
+
+.timeline-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.timeline-kind {
+  text-align: center;
+}
+
+.timeline-body {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.timeline-page {
+  font-weight: 600;
+}
+
+.timeline-detail {
+  display: block;
+  font-size: 13px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (max-width: 600px) {
+  .timeline-item {
+    grid-template-columns: 3.5em 4.5em 1fr;
+    gap: 6px;
+    padding: 6px 4px;
   }
 }

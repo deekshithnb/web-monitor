@@ -36,636 +36,24 @@ Choose for your app:
 
 ## 2. Next.js (App Router)
 
-Five pieces. File paths assume the project root; adjust if you use `src/`.
+Use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 15 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
 
-### 2.1 Environment variables
+1. Copy the files: `node kit/install.mjs nextjs ../my-shop` (never overwrites a file).
+2. Install three OpenTelemetry packages.
+3. Set the environment variables (`WEB_MONITOR_URL`, `WEB_MONITOR_KEY`, `NEXT_PUBLIC_WEB_MONITOR_APP_ID`, …).
+4. Add a rewrite to `next.config.ts` so the browser script is served from your domain.
+5. Render `<WebMonitorScript />` once in the root layout.
+6. Optionally render `<TraceMeta />` in per-request pages.
 
-```env
-WEB_MONITOR_URL=https://web-monitor-iota.vercel.app   # empty = monitoring off
-WEB_MONITOR_KEY=                                      # the monitor's INGEST_KEY (server only)
-NEXT_PUBLIC_WEB_MONITOR_APP_ID=shop-frontend          # empty = no browser monitoring
-NEXT_PUBLIC_WEB_MONITOR_ENV=production                # defaults to NODE_ENV
-NEXT_PUBLIC_WEB_MONITOR_RELEASE=                      # optional, e.g. a commit hash
-WEB_MONITOR_TRACE_SAMPLE_RATE=                        # optional, 0–1 share of requests traced; default 1
-WEB_MONITOR_CAPTURE_CONSOLE=                          # optional; false = don't send server console.warn/error
-```
+Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/server.ts` in your code.
 
-`WEB_MONITOR_KEY` must **not** start with `NEXT_PUBLIC_`, or Next.js puts it in the browser bundle.
+**How the pieces fit.** The browser loads the script from `/api/web-monitor/monitor.js` and sends batches to `/api/web-monitor/ingest`, both on your own domain. A route handler forwards them to the monitor and adds the ingest key, so the key never appears in page source and your Content-Security-Policy needs only `'self'`. On the server, `instrumentation.ts` starts a background sender and registers an OpenTelemetry tracer. Next.js then records a span for every request, render step and `fetch`, and the kit sends them to the monitor in batches. Request and render errors are reported through `onRequestError` with their route pattern and trace id.
 
-### 2.2 Serve the browser script from your domain
-
-In `next.config.ts`, add a rewrite (merge it with any rewrites you already have):
-
-```ts
-async rewrites() {
-  const webMonitorUrl = process.env.WEB_MONITOR_URL?.trim();
-  if (!webMonitorUrl) return [];
-  return [
-    {
-      source: "/api/web-monitor/monitor.js",
-      destination: `${webMonitorUrl.replace(/\/$/, "")}/monitor.js`,
-    },
-  ];
-},
-```
-
-### 2.3 Forward browser data with the key
-
-`app/api/web-monitor/ingest/route.ts`:
-
-```ts
-import { NextResponse, type NextRequest } from "next/server";
-
-const MAX_BODY_BYTES = 256 * 1024;
-const FORWARD_TIMEOUT_MS = 5000;
-
-const noContent = () => new NextResponse(null, { status: 204 });
-
-/**
- * Forwards browser telemetry to the web monitor. Same-origin, so the CSP's
- * 'self' covers it, and the ingest key is added here so it never reaches the
- * browser. A no-op when WEB_MONITOR_URL is not set.
- */
-export async function POST(req: NextRequest) {
-  const base = process.env.WEB_MONITOR_URL?.trim();
-  if (!base) return noContent();
-
-  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) {
-    return new NextResponse(null, { status: 413 });
-  }
-  const body = await req.text();
-  if (body.length > MAX_BODY_BYTES) {
-    return new NextResponse(null, { status: 413 });
-  }
-
-  const key = process.env.WEB_MONITOR_KEY;
-  try {
-    await fetch(`${base.replace(/\/$/, "")}/ingest`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/plain",
-        ...(key ? { "X-Web-Monitor-Key": key } : {}),
-      },
-      body,
-      cache: "no-store",
-      signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
-    });
-  } catch {
-    // Telemetry is best-effort; never surface monitor outages to visitors.
-  }
-  return noContent();
-}
-```
-
-If your site has middleware or `proxy.ts` that requires login or rewrites `/api/*`, let `/api/web-monitor/*` through unchanged.
-
-### 2.4 Load the script in the browser
-
-In the root layout, or wherever your analytics scripts are mounted after consent:
-
-```tsx
-import Script from "next/script";
-
-const WEB_MONITOR_APP_ID = process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID;
-
-// Inside the component; `analyticsAllowed` comes from your consent banner.
-{analyticsAllowed && WEB_MONITOR_APP_ID ? (
-  <Script
-    id="web-monitor"
-    src="/api/web-monitor/monitor.js"
-    strategy="afterInteractive"
-    data-endpoint="/api/web-monitor/ingest"
-    data-app-id={WEB_MONITOR_APP_ID}
-    data-env={process.env.NEXT_PUBLIC_WEB_MONITOR_ENV || process.env.NODE_ENV}
-    data-release={process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE}
-  />
-) : null}
-```
-
-- Use `next/script`. A plain `<script>` tag added from a client component never runs.
-- If your CSP uses nonces, pass `nonce={nonce}` as you do for your other scripts.
-- Mount it in one place only. The script also protects itself against loading twice.
-
-### 2.5 Server errors, logs, request traces and upstream calls
-
-Install the OpenTelemetry packages (they record a trace for every request):
-
-```bash
-npm install @opentelemetry/api@^1.9.1 @opentelemetry/sdk-trace@^2.11.0 @opentelemetry/context-async-hooks@^2.11.0
-```
-
-Next.js creates the request, render and `fetch` spans itself once a tracer is registered; the files below register one and send the spans to the monitor.
-
-`lib/observability/webMonitor.ts`: server errors and log lines (with the trace id of their request), and `traceUpstream()` for calls to other services.
-
-```ts
-/**
- * Server-side client for the in-house web monitor.
- *
- * Off unless WEB_MONITOR_URL is set. `startWebMonitor()` (called from
- * instrumentation.ts) starts a background sender; until then, and during
- * `next build`, every record call is a no-op.
- *
- * Record calls only push to an in-memory queue and read `performance.now()`.
- * They never call `Date.now()` or do I/O, so they are safe inside renders and
- * 'use cache' functions (cacheComponents rejects current-time reads during
- * prerender). The sender, started outside any request, stamps wall-clock
- * time and posts batches.
- *
- * Request traces come from OpenTelemetry (./tracing.ts). `traceUpstream()`
- * adds a span for each call to another service, and server errors carry the
- * trace id so the dashboard can link an error to its request.
- *
- * Logs: `log.info / log.warn / log.error` send a log line tagged with the
- * current request's trace. Server `console.warn` and `console.error` output
- * is sent the same way unless WEB_MONITOR_CAPTURE_CONSOLE=false.
- */
-
-import { isSpanContextValid, SpanKind, SpanStatusCode, trace, TraceFlags } from "@opentelemetry/api";
-
-type ServerEventType = "server-error" | "server-span" | "server-log";
-
-type QueuedEvent = {
-  type: ServerEventType;
-  url?: string;
-  data: Record<string, unknown>;
-  /** performance.now() when recorded; converted to a timestamp when sent. */
-  at: number;
-};
-
-type MonitorState = {
-  started: boolean;
-  queue: QueuedEvent[];
-};
-
-const FLUSH_INTERVAL_MS = 2000;
-const MAX_QUEUE = 1000;
-const MAX_BATCH = 200;
-const SEND_TIMEOUT_MS = 5000;
-
-// Kept on globalThis so dev hot reloads don't start a second sender.
-const globalStore = globalThis as typeof globalThis & {
-  __webMonitor?: MonitorState;
-};
-const state = (globalStore.__webMonitor ??= { started: false, queue: [] });
-
-export function readWebMonitorConfig() {
-  const base = process.env.WEB_MONITOR_URL?.trim();
-  if (!base) return null;
-  return {
-    endpoint: `${base.replace(/\/$/, "")}/ingest`,
-    key: process.env.WEB_MONITOR_KEY,
-    appId: process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID || "unknown-app",
-    env: process.env.NEXT_PUBLIC_WEB_MONITOR_ENV || process.env.NODE_ENV,
-    release: process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE,
-  };
-}
-
-function enqueue(type: ServerEventType, url: string | undefined, data: Record<string, unknown>) {
-  if (!state.started) return;
-  if (state.queue.length >= MAX_QUEUE) state.queue.shift();
-  state.queue.push({ type, url, data, at: performance.now() });
-}
-
-async function flush(config: NonNullable<ReturnType<typeof readWebMonitorConfig>>) {
-  if (!state.queue.length) return;
-  const batch = state.queue.splice(0, MAX_BATCH);
-  const nowMs = Date.now();
-  const nowPerf = performance.now();
-  const events = batch.map((e) => ({
-    type: e.type,
-    appId: config.appId,
-    env: config.env,
-    release: config.release,
-    url: e.url,
-    ts: Math.round(nowMs - (nowPerf - e.at)),
-    data: e.data,
-  }));
-  try {
-    await fetch(config.endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(config.key ? { "X-Web-Monitor-Key": config.key } : {}),
-      },
-      body: JSON.stringify(events),
-      cache: "no-store",
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    });
-  } catch {
-    // Monitoring must never affect the site; drop the batch.
-  }
-}
-
-/** Starts the background sender. Call once from instrumentation `register()`. */
-export function startWebMonitor(): boolean {
-  const config = readWebMonitorConfig();
-  if (!config || state.started) return state.started;
-  if (process.env.NEXT_PHASE === "phase-production-build") return false;
-  state.started = true;
-  if (process.env.WEB_MONITOR_CAPTURE_CONSOLE !== "false") captureConsole();
-  const timer = setInterval(() => void flush(config), FLUSH_INTERVAL_MS);
-  timer.unref?.();
-  return true;
-}
-
-function errorFields(error: unknown) {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-      stack: error.stack?.split("\n").slice(0, 15).join("\n"),
-      digest: (error as Error & { digest?: string }).digest,
-    };
-  }
-  return { name: "NonError", message: String(error) };
-}
-
-// The current request's trace and span, if that trace is recorded: without
-// tracing the active span has an all-zero id, and with sampling most
-// requests are not recorded.
-function activeTrace() {
-  const span = trace.getActiveSpan()?.spanContext();
-  const recorded = span && isSpanContextValid(span) && (span.traceFlags & TraceFlags.SAMPLED) !== 0;
-  return recorded ? { traceId: span.traceId, spanId: span.spanId } : {};
-}
-
-export function recordServerError(
-  error: unknown,
-  url: string,
-  details: Record<string, unknown> = {},
-) {
-  enqueue("server-error", url, { ...errorFields(error), traceId: activeTrace().traceId, ...details });
-}
-
-type LogLevel = "debug" | "info" | "warn" | "error";
-type LogAttributes = Record<string, string | number | boolean | null | undefined>;
-
-function recordLog(level: LogLevel, message: string, attrs?: LogAttributes) {
-  enqueue("server-log", undefined, { level, message: message.slice(0, 4000), ...activeTrace(), attrs });
-}
-
-/**
- * Sends a log line to the web monitor, linked to the current request's trace.
- * `attrs` are extra fields shown with the line, e.g. `{ sku, status }`; the
- * monitor removes emails, card numbers and URL query strings.
- */
-export const log = {
-  debug: (message: string, attrs?: LogAttributes) => recordLog("debug", message, attrs),
-  info: (message: string, attrs?: LogAttributes) => recordLog("info", message, attrs),
-  warn: (message: string, attrs?: LogAttributes) => recordLog("warn", message, attrs),
-  error: (message: string, attrs?: LogAttributes) => recordLog("error", message, attrs),
-};
-
-function formatConsoleArg(arg: unknown) {
-  if (typeof arg === "string") return arg;
-  if (arg instanceof Error) return `${arg.name}: ${arg.message}`;
-  try {
-    return JSON.stringify(arg) ?? String(arg);
-  } catch {
-    return String(arg);
-  }
-}
-
-// Also sends server console.warn / console.error output (including what
-// Next.js and libraries print). The original console still prints as before.
-function captureConsole() {
-  for (const level of ["warn", "error"] as const) {
-    const original = console[level].bind(console);
-    console[level] = (...args: unknown[]) => {
-      original(...args);
-      try {
-        const error = args.find((a): a is Error => a instanceof Error);
-        const stack = error?.stack?.split("\n").slice(1, 11).join("\n");
-        recordLog(level, args.map(formatConsoleArg).join(" "), stack ? { stack } : undefined);
-      } catch {
-        // Monitoring must never affect the site.
-      }
-    };
-  }
-}
-
-export type UpstreamCall = {
-  /** Readable call name, e.g. "Megamenu" or "GraphQL request: getCart". */
-  name: string;
-  /** Request URL; only its host is recorded. */
-  url: string;
-  durationMs: number;
-  ok: boolean;
-  status?: number;
-  reason?: string;
-  message?: string;
-};
-
-export function recordUpstreamCall({ url, durationMs, ...rest }: UpstreamCall) {
-  let host = "";
-  try {
-    host = new URL(url).host;
-  } catch {}
-  enqueue("server-span", "/", {
-    ...rest,
-    host,
-    durationMs: Math.round(durationMs),
-  });
-}
-
-export type UpstreamOutcome = Pick<UpstreamCall, "ok" | "status" | "reason" | "message">;
-
-const tracer = trace.getTracer("web-monitor");
-
-/**
- * Runs `run` inside a span for one call to another service, e.g.
- * "Magento: getCart". Spans started inside (such as Next.js's own fetch span)
- * become its children. `run` may call `report()` for failures it handles
- * itself, such as a GraphQL error in a 200 response; a thrown error is
- * recorded automatically. Without tracing set up, this just runs `run`.
- */
-export function traceUpstream<T>(
-  name: string,
-  url: string,
-  run: (report: (outcome: UpstreamOutcome) => void) => Promise<T>,
-): Promise<T> {
-  let host = "";
-  try {
-    host = new URL(url).host;
-  } catch {}
-  return tracer.startActiveSpan(
-    name,
-    { kind: SpanKind.CLIENT, attributes: { "web_monitor.upstream": true, "server.address": host } },
-    async (span) => {
-      let reported = false;
-      const report = (outcome: UpstreamOutcome) => {
-        reported = true;
-        if (outcome.status !== undefined) span.setAttribute("http.response.status_code", outcome.status);
-        if (outcome.reason) span.setAttribute("web_monitor.failure_reason", outcome.reason);
-        if (!outcome.ok) span.setStatus({ code: SpanStatusCode.ERROR, message: outcome.message?.slice(0, 500) });
-      };
-      try {
-        return await run(report);
-      } catch (error) {
-        if (!reported) report({ ok: false, reason: "network", message: errorFields(error).message });
-        throw error;
-      } finally {
-        span.end();
-      }
-    },
-  );
-}
-```
-
-`lib/observability/tracing.ts`: registers the tracer and sends finished spans in batches. To keep storage small it sends only requests, calls to other services, failures and internal steps of 5 ms or more, and it never sends the monitor's own traffic.
-
-```ts
-/**
- * Request tracing for the web monitor, Node.js runtime only.
- *
- * Registering an OpenTelemetry tracer provider makes Next.js record a span
- * for every request, render and fetch. This file adds an exporter that sends
- * finished spans to the web monitor in batches. Started from
- * instrumentation.ts; off unless WEB_MONITOR_URL is set and never during
- * `next build`.
- *
- * To keep storage small, only these spans are sent: requests, calls to other
- * services, failures, and internal steps that take at least MIN_INTERNAL_MS.
- * WEB_MONITOR_TRACE_SAMPLE_RATE (0–1, default 1) records only that share of
- * requests, for busy sites.
- */
-
-import { context, SpanKind, SpanStatusCode, trace, type Attributes, type HrTime } from "@opentelemetry/api";
-import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-  BatchSpanProcessor,
-  ParentBasedSampler,
-  TraceIdRatioBasedSampler,
-  TracerProvider,
-  type ReadableSpan,
-  type SpanExporter,
-} from "@opentelemetry/sdk-trace";
-import { readWebMonitorConfig } from "./webMonitor";
-
-type Config = NonNullable<ReturnType<typeof readWebMonitorConfig>>;
-type ExportCallback = Parameters<SpanExporter["export"]>[1];
-
-const SEND_TIMEOUT_MS = 5000;
-const MAX_ATTRIBUTES = 30;
-const MIN_INTERNAL_MS = 5;
-// Order matches the OpenTelemetry SpanKind enum.
-const SPAN_KINDS = ["internal", "server", "client", "producer", "consumer"];
-// ExportResultCode from @opentelemetry/core, which this file does not import.
-const SUCCESS = 0;
-const FAILED = 1;
-
-const hrToMs = ([seconds, nanos]: HrTime) => seconds * 1000 + nanos / 1e6;
-
-// Kept on globalThis so dev hot reloads don't register a second provider.
-const globalStore = globalThis as typeof globalThis & { __webMonitorTracing?: boolean };
-
-export function startTracing(): boolean {
-  const config = readWebMonitorConfig();
-  if (!config || globalStore.__webMonitorTracing) return false;
-  if (process.env.NEXT_PHASE === "phase-production-build") return false;
-  globalStore.__webMonitorTracing = true;
-
-  const rate = Number(process.env.WEB_MONITOR_TRACE_SAMPLE_RATE ?? 1);
-  const provider = new TracerProvider({
-    sampler: new ParentBasedSampler({
-      root: new TraceIdRatioBasedSampler(Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1),
-    }),
-    spanProcessors: [
-      new BatchSpanProcessor({
-        exporter: new WebMonitorSpanExporter(config),
-        scheduledDelayMillis: 2000,
-        maxExportBatchSize: 200,
-        maxQueueSize: 2000,
-      }),
-    ],
-  });
-  // The context manager carries the current span across awaits, so spans
-  // started inside a request (or inside traceUpstream) become its children.
-  context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
-  trace.setGlobalTracerProvider(provider);
-  return true;
-}
-
-export class WebMonitorSpanExporter implements SpanExporter {
-  private readonly monitorHost: string;
-
-  constructor(private readonly config: Config) {
-    this.monitorHost = new URL(config.endpoint).host;
-  }
-
-  export(spans: ReadableSpan[], done: ExportCallback) {
-    const events = spans.filter((span) => isWorthSending(span) && !this.isMonitorTraffic(span)).map(toItem);
-    if (!events.length) return done({ code: SUCCESS });
-    const { appId, env, release, endpoint, key } = this.config;
-    fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(key ? { "X-Web-Monitor-Key": key } : {}),
-      },
-      body: JSON.stringify({ app: appId, env, release, source: "server", events }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    }).then(
-      () => done({ code: SUCCESS }),
-      // Monitoring must never affect the site; the batch is dropped.
-      () => done({ code: FAILED }),
-    );
-  }
-
-  shutdown() {
-    return Promise.resolve();
-  }
-
-  // Sending telemetry is itself a fetch, and every browser beacon is a
-  // request to /api/web-monitor/ingest. Exporting those spans would fill the
-  // monitor with its own traffic (and each export would trace the next one).
-  private isMonitorTraffic(span: ReadableSpan) {
-    const values = [span.name, ...Object.values(span.attributes)].filter((v) => typeof v === "string");
-    return values.some((v) => v.includes(this.monitorHost) || v.includes("/api/web-monitor/"));
-  }
-}
-
-// Next.js also records startup work (loading modules) as spans outside any
-// request, and many sub-millisecond steps inside each request.
-function isWorthSending(span: ReadableSpan) {
-  if (span.kind !== SpanKind.INTERNAL) return true;
-  if (!span.parentSpanContext) return false;
-  return span.status.code === SpanStatusCode.ERROR || hrToMs(span.duration) >= MIN_INTERNAL_MS;
-}
-
-// Fetch span names contain the full URL; query strings can carry tokens.
-const URL_QUERY = /(https?:\/\/[^\s?#)'"]+)[?#][^\s)'"]*?(?=(?::\d+){1,2}(?=[\s)'"]|$)|[\s)'"]|$)/g;
-const withoutQueries = (text: string) => text.replace(URL_QUERY, "$1");
-
-function toItem(span: ReadableSpan) {
-  const { attributes } = span;
-  const status = attributes["http.response.status_code"] ?? attributes["http.status_code"];
-  const route = attributes["next.route"] ?? attributes["http.route"];
-  return {
-    kind: "span",
-    ts: Math.round(hrToMs(span.startTime)),
-    data: {
-      traceId: span.spanContext().traceId,
-      spanId: span.spanContext().spanId,
-      parentSpanId: span.parentSpanContext?.spanId,
-      name: withoutQueries(span.name),
-      spanKind: SPAN_KINDS[span.kind] ?? "internal",
-      durationMs: Math.round(hrToMs(span.duration) * 10) / 10,
-      ok: span.status.code !== SpanStatusCode.ERROR,
-      httpStatus: typeof status === "number" ? status : Number(status) || undefined,
-      route: typeof route === "string" ? route : undefined,
-      upstream: attributes["web_monitor.upstream"] === true,
-      attrs: pickAttributes(attributes, span.status.message),
-    },
-  };
-}
-
-// Primitive values only, URL query strings removed (they can carry tokens or
-// emails). The monitor scrubs again on arrival.
-function pickAttributes(attributes: Attributes, statusMessage?: string) {
-  const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(attributes)) {
-    if (Object.keys(out).length >= MAX_ATTRIBUTES) break;
-    if (key === "web_monitor.upstream") continue;
-    if (typeof value === "string") {
-      out[key] = /url|target/i.test(key) ? value.split(/[?#]/)[0] : withoutQueries(value).slice(0, 500);
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      out[key] = value;
-    }
-  }
-  if (statusMessage) out["error.message"] = statusMessage.slice(0, 500);
-  return out;
-}
-```
-
-`instrumentation.ts` (project root, next to `app/`):
-
-```ts
-import type { Instrumentation } from "next";
-
-// Next.js internal control-flow errors (redirect, notFound, dynamic bailouts)
-// are not failures.
-const IGNORED_DIGEST = /^(NEXT_|DYNAMIC_SERVER_USAGE|BAILOUT_TO_CLIENT_SIDE_RENDERING)/;
-
-export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-
-  const { startWebMonitor, recordServerError } = await import(
-    "@/lib/observability/webMonitor"
-  );
-  if (!startWebMonitor()) return;
-
-  // Request traces (OpenTelemetry). Loaded here so the SDK never reaches
-  // the Edge runtime or the browser bundle.
-  const { startTracing } = await import("@/lib/observability/tracing");
-  startTracing();
-
-  process.on("unhandledRejection", (reason) => {
-    recordServerError(reason, "/", { kind: "unhandledRejection" });
-  });
-  process.on("uncaughtExceptionMonitor", (error) => {
-    recordServerError(error, "/", { kind: "uncaughtException" });
-  });
-}
-
-export const onRequestError: Instrumentation.onRequestError = async (
-  error,
-  request,
-  context,
-) => {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const digest = (error as { digest?: unknown } | null)?.digest;
-  if (typeof digest === "string" && IGNORED_DIGEST.test(digest)) return;
-
-  const { recordServerError } = await import("@/lib/observability/webMonitor");
-  recordServerError(error, request.path.split("?")[0], {
-    kind: "request",
-    method: request.method,
-    routePath: context.routePath,
-    routeType: context.routeType,
-    routerKind: context.routerKind,
-    renderSource: "renderSource" in context ? context.renderSource : undefined,
-  });
-};
-```
-
-If the project already has an `instrumentation.ts`, add these lines to its `register()` and `onRequestError` instead of replacing it.
-
-**Calls to other services.** Wrap each call your app makes to an API, CMS or commerce back end, so it appears as a named span in the trace and in **Slowest upstream calls** on the Overview:
-
-```ts
-import { traceUpstream } from "@/lib/observability/webMonitor";
-
-export function getCart(id: string) {
-  return traceUpstream("Commerce API: getCart", CART_API_URL, async (report) => {
-    const res = await fetch(`${CART_API_URL}/carts/${id}`, { cache: "no-store" });
-    // Failures the code handles itself (no exception) are reported explicitly;
-    // thrown errors are recorded automatically.
-    if (!res.ok) report({ ok: false, status: res.status, reason: "http" });
-    return res.json();
-  });
-}
-```
-
-Use a readable, low-variety name (for example `"CMS: page"`, `"GraphQL: getCart"`), never a URL with ids. The dashboard groups calls by name.
-
-**Logs.** Server `console.warn` and `console.error` output is sent automatically once `startWebMonitor()` runs, including what Next.js and libraries print; set `WEB_MONITOR_CAPTURE_CONSOLE=false` to turn that off. For your own log lines, use the helper; each line is linked to the request it was written in:
-
-```ts
-import { log } from "@/lib/observability/webMonitor";
-
-log.info("Cart merged", { items: cart.items.length });
-log.warn("Price fallback used", { sku });
-log.error("Payment provider declined", { status: res.status });
-```
-
-Keep messages short and put values in the second argument. The monitor removes emails, card numbers, tokens and URL query strings before storing either. Browser `console.error` calls appear on the Logs page too; the browser script already sends them.
+**Sites connected before the kit** keep working unchanged: their monitoring files are an earlier copy of the same code. To update one, compare it with the kit and copy the differences.
 
 **Busy sites.** Every request becomes a trace of roughly 3–10 spans. If storage fills up, set `WEB_MONITOR_TRACE_SAMPLE_RATE` (for example `0.1` records one request in ten). Errors are always sent; only errors from recorded requests link to a trace.
 
-### 2.6 Hosting notes
+### 2.1 Hosting notes
 
 - **Vercel, Netlify, Node server:** environment variables are available at runtime; nothing extra.
 - **Serverless platforms** (Vercel functions, Amplify compute, Lambda) may pause the process right after a response. Spans and errors are sent every 2 seconds, so the last batch can arrive late (on the next request) or be lost when the instance shuts down.
@@ -679,11 +67,11 @@ Keep messages short and put values in the second argument. The monitor removes e
 
 Any site can load the script with one tag. Two options:
 
-**Recommended: through your own server.** Add a server route at `/web-monitor/ingest` on your domain that forwards the request body to `<monitor URL>/ingest` with the header `X-Web-Monitor-Key: <ingest key>` (the logic of [§2.3](#23-forward-browser-data-with-the-key) in your server's language). Then:
+**Recommended: through your own server.** Add a server route at `/web-monitor/ingest` on your domain that forwards the request body to `<monitor URL>/ingest` with the header `X-Web-Monitor-Key: <ingest key>` (the logic of the kit's [`app/api/web-monitor/ingest/route.ts`](../kit/nextjs/app/api/web-monitor/ingest/route.ts) in your server's language). Then:
 
 ```html
 <script
-  src="https://web-monitor-iota.vercel.app/monitor.js"
+  src="https://web-monitor-iota.vercel.app/monitor/v2.js"
   data-endpoint="/web-monitor/ingest"
   data-app-id="shop-frontend"
   data-env="production"
@@ -692,43 +80,103 @@ Any site can load the script with one tag. Two options:
 ></script>
 ```
 
-If your CSP lists script sources, add the monitor URL to `script-src`, or proxy `/monitor.js` through your server too.
+If your CSP lists script sources, add the monitor URL to `script-src`, or proxy `/monitor/v2.js` through your server too.
+
+The path carries the script's major version. `/monitor/v2.js` keeps working the same way when the monitor is updated; a future version with breaking changes gets a new path. `/monitor.js` (used by sites connected before v2) serves the v2 script.
 
 **Direct, for internal or test sites only:** point `data-endpoint` at `https://<monitor URL>/ingest` and add `data-key="<ingest key>"`. The key is then visible in page source, so anyone could send fake data. Your CSP needs the monitor URL in both `script-src` and `connect-src`.
 
-| Attribute | Purpose |
-| --- | --- |
-| `data-endpoint` | Where batches are sent; may be relative |
-| `data-app-id` | Your app ID |
-| `data-env` | Environment |
-| `data-release` | Optional release |
-| `data-key` | Only for direct sending |
+The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, page views including client-side route changes, and clicks (which element, never what was typed), all tagged with a session id ([§3.3](#33-sessions)). It sends batches every 5 seconds, every 10 events, and when the tab is hidden.
 
-The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, and page views including client-side route changes. It sends batches every 5 seconds, every 10 events, and when the tab is hidden.
+### 3.1 Script settings
+
+Every setting is an attribute on the script tag. The same attributes work on a plain `<script>` tag and on `next/script`.
+
+| Attribute | Default | Purpose |
+| --- | --- | --- |
+| `data-app-id` | `unknown` | Your app ID |
+| `data-env` | none | Environment |
+| `data-release` | none | Release, used by the dashboard's release filter |
+| `data-endpoint` | `<monitor URL>/ingest` | Where batches are sent; may be relative (`/web-monitor/ingest`) |
+| `data-key` | none | Ingest key, only for direct sending (see above) |
+| `data-sample-rate` | `1` | Share of sessions that send performance data and journeys (vitals, page views, clicks, long tasks, requests), from `0` to `1`. `0.25` keeps one session in four |
+| `data-error-sample-rate` | `1` | Share of page loads that send errors. Keep at `1` unless errors alone fill the storage |
+| `data-ignore-errors` | none | Comma-separated error messages to drop. Plain text matches anywhere in the message, ignoring case; `/…/` is a regular expression, for example `/^Loading chunk \d+ failed/` |
+| `data-ignore-urls` | none | Comma-separated text or `/…/` patterns. Errors from matching script URLs and requests to matching URLs are dropped, for example a chat widget or ad scripts |
+| `data-consent` | none | `required`: collect in memory but send nothing until the site calls `WebMonitor.setConsent(true)` |
+| `data-capture-console` | `true` | `false`: don't report `console.error` calls |
+| `data-capture-network` | `true` | `false`: don't time `fetch`/XHR calls |
+| `data-ignore-bots` | `true` | `false`: also monitor crawlers, headless browsers and page-speed tools |
+| `data-sessions` | `true` | `false`: no session id and no clicks ([§3.3](#33-sessions)) |
+| `data-click-text` | `true` | `false`: clicks record the element only (`button#checkout`), not its label (“Place order”) |
+
+**Always filtered**, so they don't fill the Issues page:
+
+- errors the site cannot fix: `Script error.` (a cross-origin script that hides its details), `ResizeObserver loop` warnings, errors thrown by browser extensions and some in-app browsers;
+- repeats: the same message at most 5 times per page load, and at most 50 errors per page load;
+- requests the page cancelled itself (`AbortController`, aborted XHR) are not counted as failures;
+- the script's own sends, and Next.js development-overlay requests.
+
+Sampling is decided once per session (or per page load when sessions are off), so a visitor's journey is either recorded whole or not at all. Errors follow `data-error-sample-rate` separately.
+
+### 3.2 Consent
+
+If the site has a consent banner, either load the script only after consent (as the kit does when you render `<WebMonitorScript />` conditionally), or load it straight away with `data-consent="required"` (`<WebMonitorScript consent="required" />` in the Next.js kit) and tell it the visitor's choice:
+
+```js
+// When the visitor accepts analytics cookies:
+window.WebMonitor?.setConsent(true);
+// When they decline (drops what was collected and stops):
+window.WebMonitor?.setConsent(false);
+```
+
+Until consent is given, data is kept in memory only (up to 200 items) and is lost if the visitor leaves. The script does not remember the choice; call `setConsent` on each page load, as your consent tool already knows it.
+
+### 3.3 Sessions
+
+A session is one visitor's activity until 30 minutes pass without any. The script gives it a random id, kept in `localStorage` so it continues across pages and tabs of the site, and adds it to everything it sends. The id is not linked to who the visitor is. With `data-consent="required"` nothing is written to `localStorage` before `setConsent(true)`; until then the id lives only in the page.
+
+The monitor's **Sessions** page lists sessions with their pages, clicks and errors, and each session opens as a timeline: page views, clicks, failed requests, poor vitals and errors in order. On an issue, each occurrence shows **Before this error** (the visitor's last steps) and links to its session.
+
+**What a click records:** the element (`button#add.btn[data-testid="add-to-cart"]`: tag, id, two class names, `data-testid` or `name`), its label (the `aria-label`, or the visible text of a link or button, up to 40 characters), and a link's path without its query string. It never records what was typed: a click on a text field records only `input#search[name="q"]`. Ids and class names that look generated (CSS modules, styled-components) are left out. Clicking the same element 3 or more times within a second each is marked as **rage clicks**, a sign something did not respond.
+
+To keep labels out of the data for part of a page (for example a greeting with the visitor's name), add `data-monitor-private` to an element: clicks inside it record the element only. `data-click-text="false"` does this for the whole site, and `data-sessions="false"` turns sessions and clicks off.
+
+**Storage.** Clicks add roughly one document per click (at most 200 per page). Busy sites can lower `data-sample-rate`, which records that share of sessions; errors still carry their last 20 steps as breadcrumbs.
+
+### 3.4 JavaScript API
+
+The script defines `window.WebMonitor`:
+
+| Call | Purpose |
+| --- | --- |
+| `WebMonitor.captureError(error, extra?)` | Reports an error the site caught itself, for example in a `try/catch` that shows a fallback. `extra` is an object stored with it (scrubbed like everything else) |
+| `WebMonitor.setConsent(granted)` | See §3.2 |
+| `WebMonitor.flush()` | Sends collected data now instead of waiting up to 5 seconds |
+| `WebMonitor.VERSION` | Script version, for example `2.0.0` |
+
+Use optional chaining (`window.WebMonitor?.captureError(err)`) so the page works when the script is blocked or not loaded.
+
+**Trace link on other servers.** Any server that traces requests with W3C Trace Context can render `<meta name="traceparent" content="00-<trace id>-<span id>-01">` in the page, as `<TraceMeta />` does. Browser errors on that page then link to the trace.
 
 ## 4. Node.js backends
 
-Copy `lib/observability/webMonitor.ts` from [§2.5](#25-server-errors-logs-request-traces-and-upstream-calls), install `@opentelemetry/api` (it imports it), and set the same environment variables. Outside Next.js:
+Use the **Node.js kit** in [`kit/node`](../kit/node): one file with no dependencies for Express, Connect or plain `node:http` servers. Steps are in the [kit README](../kit/README.md#nodejs-express-connect-nodehttp).
 
-```ts
-import { recordServerError, startWebMonitor } from "./webMonitor";
+```js
+import { errorHandler, requestHandler, startWebMonitor } from "./lib/web-monitor.mjs";
 
-startWebMonitor();
-
-// Express: register after your routes.
-app.use((err, req, res, next) => {
-  recordServerError(err, req.route?.path ?? req.path, { kind: "request", method: req.method });
-  next(err);
-});
-
-process.on("unhandledRejection", (reason) => recordServerError(reason, "/", { kind: "unhandledRejection" }));
+startWebMonitor();               // reads WEB_MONITOR_URL, WEB_MONITOR_KEY, WEB_MONITOR_APP_ID, …
+app.use(requestHandler());       // before your routes: one trace per request
+// … routes …
+app.use(errorHandler());         // after your routes: reports errors passed to next(err)
 ```
 
-Use the route pattern (`/orders/:id`), not the real path, so errors on different ids group together.
+Each request becomes a trace named by its route pattern (`GET /orders/:id`), so requests for different ids are grouped. `traceUpstream()` times calls to other services, `log.info/warn/error` sends log lines linked to the request, and `traceparent()` gives the value for a `<meta name="traceparent">` tag in server-rendered HTML. An incoming `traceparent` header is continued, so a request passed on from another traced service stays in the same trace.
 
-Request traces need a framework that creates request spans, as Next.js does. Outside Next.js, report calls to other services with `recordUpstreamCall({ name, url, durationMs, ok, status })` from the same file; they appear under **Slowest upstream calls** but not on the Traces page.
+## 4.1 Readable browser stack traces (source maps)
 
-The `NEXT_PUBLIC_` names work outside Next.js too; they are ordinary environment variables there.
+Minified browser stacks become readable once the build uploads its source maps: set `SOURCEMAP_KEY` on the monitor, turn on browser source maps in the build, and run `scripts/upload-sourcemaps.mjs` after it with the same release the browser script reports. Steps and examples for Next.js and Vite: [kit README, Source maps](../kit/README.md#source-maps).
 
 ## 5. Any backend (HTTP)
 
@@ -766,8 +214,12 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 | --- | --- |
 | Nothing in the browser Network tab | The visitor has not allowed analytics, `NEXT_PUBLIC_WEB_MONITOR_APP_ID` is empty, or the script was added with a plain `<script>` tag in a client component |
 | `monitor.js` returns 404 | `WEB_MONITOR_URL` is empty or ends with `/monitor.js`; it must be the bare monitor URL |
+| An expected browser error is missing | It matches a `data-ignore-errors` or `data-ignore-urls` rule or a built-in filter (§3.1), the page load was sampled out (`data-error-sample-rate`), the message already appeared 5 times on that page, or consent is still pending |
+| Few or no page views from test tools | Headless browsers and page-speed tools are skipped; add `data-ignore-bots="false"` while testing with them |
+| Browser stacks stay minified | No maps uploaded for that release, the release in the upload differs from the one the browser script reports, or `--url-prefix` does not match the URL path the scripts are served at (compare a stack frame's path with `upload-sourcemaps --dry-run`) |
+| Browser errors have no **Open the request trace** link | The page has no `traceparent` meta tag (`<TraceMeta />`, kit step 6), the request was not sampled, or the error happened after a client-side route change |
 | Ingest requests succeed but the dashboard stays empty | The forwarding route sends no key or a wrong one (the monitor answers `401`, which the route hides on purpose). Check `WEB_MONITOR_KEY` on the server |
-| Browser data arrives, server data does not | Server environment variables are missing at runtime (see Amplify in §2.6), or `instrumentation.ts` is not in the project root |
+| Browser data arrives, server data does not | Server environment variables are missing at runtime (see Amplify in §2.1), or `instrumentation.ts` is not next to `app/` (the project root, or `src/` when the app uses one) |
 | CSP errors in the browser console | The script or endpoint is not on your own domain; use the forwarding setup or add the monitor URL to the CSP |
 | Monitor returns `503` | The monitor's `INGEST_KEY`, `DASHBOARD_PASSWORD` or `MONGODB_URI` is not set, or MongoDB is unreachable |
 | Traces page stays empty | The OpenTelemetry packages are not installed, `startTracing()` is not called in `register()`, or `WEB_MONITOR_TRACE_SAMPLE_RATE` is `0`. Tracing never runs during `next build` |

@@ -2,17 +2,21 @@
 
 Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
-Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); step T1 (configuration, release filter, Docker, deploy guide) is done.
+Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps) and T5 (sessions) are done.
 
 ## What It Collects
 
-**Browser** (`public/monitor.js`, built from `src/monitor.ts`):
+**Browser** (`/monitor/v2.js`, built from `src/monitor.ts`; settings are `data-*` attributes on the script tag, see the [integration guide](docs/integration-guide.md#31-script-settings)):
 
 - Core Web Vitals: LCP, CLS, INP, FCP and TTFB, with attribution data for suggested fixes
 - Long main-thread tasks (over 50 ms)
 - JavaScript errors, unhandled promise rejections and `console.error` calls, with stack trace, browser family and OS (not the full user agent)
 - Failed and slow fetch / XMLHttpRequest calls (query strings are never sent)
 - Page views, including client-side route changes
+- Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
+- Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
+- Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
+- Readable stack traces: minified browser stacks are shown with the original file, line, function and surrounding code once the build's source maps are uploaded
 
 **Server** (any backend that posts to the ingest endpoint):
 
@@ -65,6 +69,11 @@ npm start
 | `DASHBOARD_PASSWORD` | — | Dashboard password. **Required in production**: without it the dashboard returns `503` |
 | `MONITOR_NAME` | `Web Monitor` | Name in the dashboard header, browser tab and sign-in page |
 | `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size; the Overview then shows how full storage is |
+| `SOURCEMAP_KEY` | — | Key build pipelines use to upload source maps ([kit README](kit/README.md#source-maps)). Without it, uploads answer `503` |
+| `SOURCEMAP_STORAGE` | `mongodb` | Where uploaded maps are kept: `mongodb` (GridFS, in the same database) or `s3` |
+| `SOURCEMAP_S3_BUCKET` | — | S3 bucket for maps. Region and credentials come from `AWS_REGION` and the server's IAM role (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) |
+| `SOURCEMAP_S3_PREFIX` | `sourcemaps/` | Key prefix inside the bucket |
+| `SOURCEMAP_S3_ENDPOINT` | — | Only for S3-compatible stores such as MinIO or Cloudflare R2 |
 
 ## Deploying
 
@@ -83,7 +92,9 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | --- | --- | --- |
 | `/` | Overview dashboard | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page | Yes |
-| `/issues/<id>` | One issue: occurrences over time, affected routes / browsers / releases, recent stacks; resolve, ignore, reopen | Yes |
+| `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
+| `/sessions` | Visitor sessions: entry and exit page, pages, clicks, errors, length; filter by errors, rage clicks or a visited page | Yes |
+| `/sessions/<id>` | One session as a timeline of page views, clicks, failed requests, poor vitals and errors | Yes |
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
 | `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace | Yes |
@@ -93,7 +104,8 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
-| `/monitor.js` | Browser script | No |
+| `PUT/GET/DELETE /api/sourcemaps?app=&release=[&path=]` | Uploads, lists or deletes a release's source maps (`kit/scripts/upload-sourcemaps.mjs`) | `SOURCEMAP_KEY` |
+| `/monitor/v2.js` | Browser script (`/monitor.js` serves the same file for sites connected before v2) | No |
 | `/healthz` | Returns `ok` | No |
 
 ### `POST /api/ingest`
@@ -151,18 +163,20 @@ Every item is scrubbed on the server before it is stored, whatever sent it:
 - `Bearer` / `Basic` tokens become `[token]`
 - Strings are capped in length and nested data at 5 levels
 
-Session replay is not collected.
+Clicks record which element was clicked and its label, never what was typed; session ids are random and not linked to the visitor ([integration guide §3.3](docs/integration-guide.md#33-sessions)). Session replay (recording the screen) is not collected.
 
-## Integrate with a Next.js Site
+## Connect an App
 
-Step-by-step setup with full code, for Next.js, other websites and backends: [docs/integration-guide.md](docs/integration-guide.md).
+The [instrumentation kit](kit/README.md) has files to copy into your project:
 
-Serving everything through the site's own origin avoids CSP changes and keeps the ingest key out of the browser:
+- **Next.js** ([`kit/nextjs`](kit/nextjs)): browser script, server errors, request traces, logs and upstream calls, in about 15 minutes.
+- **Node.js** ([`kit/node`](kit/node)): one file with no dependencies, for Express, Connect or `node:http`.
 
-1. **Script:** rewrite `/api/web-monitor/monitor.js` to `${WEB_MONITOR_URL}/monitor.js` in `next.config.ts`.
-2. **Ingest:** a route handler at `app/api/web-monitor/ingest/route.ts` forwards the body to `${WEB_MONITOR_URL}/ingest` with the `X-Web-Monitor-Key` header.
-3. **Mount once** with `next/script` (`strategy="afterInteractive"`), after analytics consent, with `data-endpoint="/api/web-monitor/ingest"`, `data-app-id`, `data-env` and `data-release`.
-4. **Server:** `instrumentation.ts` starts a background sender in `register()` and reports `onRequestError`; upstream helpers record `server-span` items.
+```bash
+node kit/install.mjs nextjs ../my-shop
+```
+
+Other websites need only the script tag. The [integration guide](docs/integration-guide.md) covers all cases, script settings, consent and troubleshooting.
 
 ## Project Structure
 
@@ -171,29 +185,35 @@ Serving everything through the site's own origin avoids CSP changes and keeps th
 ├── app/
 │   ├── page.tsx              # Overview dashboard
 │   ├── issues/               # Issues list, issue detail, status actions
+│   ├── sessions/             # Sessions list and session timeline
 │   ├── traces/               # Traces list and trace timeline
 │   ├── logs/                 # Logs list
 │   ├── performance/          # Vitals per route, route detail
 │   ├── requests/             # Upstream calls, call detail
 │   ├── login/                # Password form and sign-in/out actions
 │   ├── api/ingest/route.ts   # Ingest endpoint
+│   ├── api/sourcemaps/route.ts  # Source map upload, list, delete
 │   └── healthz/route.ts
 ├── lib/
 │   ├── db.ts                 # MongoDB connection, collections, indexes
 │   ├── ingest.ts             # Body parsing, normalization, fingerprints, writes
 │   ├── overview.ts           # Overview aggregations
 │   ├── issues.ts             # Issue list, detail and status queries
+│   ├── sessions.ts           # Session list, session timeline, steps before an error
 │   ├── traces.ts             # Trace list, trace detail and timeline layout
 │   ├── logs.ts               # Logs list and volume chart
 │   ├── performance.ts        # Vitals per route, rating shares, route detail
 │   ├── requests.ts           # Upstream call stats and call detail
 │   ├── insights.ts           # Health score and suggestions
 │   ├── config.ts             # Deployment settings (name, storage limit)
+│   ├── sourcemaps.ts         # Source map storage, cleanup and stack resolving
+│   ├── sourcemap-storage.ts  # Map files in MongoDB GridFS or S3
 │   ├── scrub.ts              # Personal-data scrubbing
 │   └── auth.ts, secrets.ts   # Session cookie and secret comparison
 ├── components/               # Header, filter bar, tables, bar chart, vital cards
 ├── proxy.ts                  # Requires the login cookie on dashboard pages
 ├── Dockerfile, docker-compose.yml, .env.template   # Self-hosting (docs/deploy.md)
+├── kit/                      # Instrumentation kit copied into monitored apps (kit/README.md)
 ├── src/monitor.ts            # Browser script source
-└── tsup.config.ts            # Builds public/monitor.js
+└── tsup.config.ts            # Builds public/monitor/v2.js
 ```

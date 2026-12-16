@@ -15,18 +15,22 @@ const nextConfig: NextConfig = {
   // Stops Next.js from treating a lockfile in a parent folder as the root.
   turbopack: { root: process.cwd() },
   // Senders built for the prototype post to /ingest; keep that path working.
+  // Sites added before v2 load /monitor.js, which serves the v2 script.
   async rewrites() {
-    return [{ source: "/ingest", destination: "/api/ingest" }];
+    return [
+      { source: "/ingest", destination: "/api/ingest" },
+      { source: "/monitor.js", destination: "/monitor/v2.js" },
+    ];
   },
   async redirects() {
     return [{ source: "/dashboard", destination: "/", permanent: false }];
   },
   async headers() {
     return [
-      {
-        source: "/monitor.js",
+      ...["/monitor.js", "/monitor/:file*"].map((source) => ({
+        source,
         headers: [...CORS_HEADERS, { key: "Cache-Control", value: "public, max-age=300" }],
-      },
+      })),
     ];
   },
 };

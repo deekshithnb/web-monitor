@@ -2,9 +2,10 @@
 node_modules
 .next
 docs
+kit
 *.tsbuildinfo
 next-env.d.ts
-public/monitor.js
+public/monitor/
 .env
 .env.*
 !.env.template
