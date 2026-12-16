@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatValue, type Unit } from "./units";
 
-// A Grafana-style time series panel body: lines, areas or bars over the
+// A time series panel body: lines, areas or bars over the
 // Metrics page buckets, with a crosshair tooltip, legend toggles and a table
 // view. Drawn as SVG at the measured width so text is never stretched.
 
@@ -53,7 +53,7 @@ export function TimeSeries({
   unit?: Unit;
   /** Dashed reference lines, e.g. the "good" and "poor" limits of a vital. */
   thresholds?: { value: number; tone: Tone; label: string }[];
-  /** "table" adds mean, max and last columns, as Grafana's legend table does. */
+  /** "table" adds mean, max and last columns to the legend. */
   legend?: "list" | "table" | "none";
   height?: number;
   label: string;

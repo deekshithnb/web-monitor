@@ -3,7 +3,7 @@ import { THRESHOLDS, type VitalName } from "@/lib/insights";
 import { rate } from "@/lib/overview";
 import { formatValue, type Unit } from "./units";
 
-// Grafana-style panels for the Metrics page, drawn on the server: a panel
+// Panels for the Metrics page, drawn on the server: a panel
 // frame, gauges, stats with a sparkline, and bar gauges.
 
 export function Panel({

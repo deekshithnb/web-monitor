@@ -56,7 +56,7 @@ All entries are **Proposed**.
 | D2-10 | OIDC + local accounts + server sessions + PATs; separate key system for ingestion | API §3–4 | 0008 |
 | D2-11 | RBAC with 4 roles and a permission map; projects are the isolation unit for users | API §5–6 | 0003 |
 | D2-12 | One Docker image, Compose for M1/M2, Caddy TLS | Deployment §2 | 0009 |
-| D2-13 | External Prometheus-compatible monitoring plus a canary for self-monitoring | Deployment §4 | — |
+| D2-13 | External OpenMetrics-compatible monitoring plus a canary for self-monitoring | Deployment §4 | — |
 | D2-14 | Dashboard: React + Vite SPA, ECharts | System §5 | — |
 
 ## 4. Open architectural decisions

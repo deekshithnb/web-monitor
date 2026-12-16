@@ -1,6 +1,6 @@
 # Alerts
 
-The monitor can tell you when something breaks: in Slack, by email, or by calling a webhook (PagerDuty, Opsgenie, Microsoft Teams through a workflow, your own service). Everything is set up on the **Alerts** page; alerts that fire are kept there in a history for 90 days, whether or not a channel is attached.
+The monitor can tell you when something breaks: in Slack, by email, or by calling a webhook (an incident-management tool, a chat workflow, or your own service). Everything is set up on the **Alerts** page; alerts that fire are kept there in a history for 90 days, whether or not a channel is attached.
 
 ## Rules
 

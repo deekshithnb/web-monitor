@@ -121,8 +121,8 @@ The platform must detect failures of its own pipeline **without relying on that 
 
 | Signal | Source | Collected by | Alert (examples) |
 | --- | --- | --- | --- |
-| API / ingest health | `/healthz`, `/readyz` | External blackbox probe (any uptime service or Prometheus blackbox exporter), every 30 s | 2 consecutive failures |
-| Ingestion throughput and failures | `obs_ingest_requests_total`, `obs_ingest_events_total{result,reason}` | Prometheus-compatible scraper of `/metrics` | 5xx rate > 1% for 5 min; rejected share > 20% for a project (misconfigured SDK) |
+| API / ingest health | `/healthz`, `/readyz` | External probe (any uptime check), every 30 s | 2 consecutive failures |
+| Ingestion throughput and failures | `obs_ingest_requests_total`, `obs_ingest_events_total{result,reason}` | OpenMetrics-compatible scraper of `/metrics` | 5xx rate > 1% for 5 min; rejected share > 20% for a project (misconfigured SDK) |
 | Queue depth / age | `obs_queue_depth`, `obs_queue_oldest_seconds` | Same | Oldest > 10 s for 5 min |
 | Processing / write latency | `obs_write_latency_seconds`, `obs_spool_bytes`, `obs_deadletter_rows_total` | Same | Spool > 0 for 10 min; any dead-letter rows |
 | End-to-end freshness | **Canary:** each ingest instance sends a synthetic event to the internal project `_platform` every 60 s; the worker queries it and exports `obs_pipeline_freshness_seconds` | Same | Freshness > 120 s (NFR-ING-07 budget is 30 s p95) |
@@ -133,7 +133,7 @@ The platform must detect failures of its own pipeline **without relying on that 
 
 - Logs are JSON to stdout, collected by the host platform.
 - Platform tracing (OpenTelemetry Node SDK exporting to an operator-chosen backend) is optional and off by default.
-- The operator's Prometheus + Alertmanager (or equivalent) is **external** to the product. A reference rules file is a Phase 3 deliverable.
+- The operator's own metrics and alerting system is **external** to the product. A reference rules file is a Phase 3 deliverable.
 
 ## 5. CI/CD design (expectations; no pipeline is built in Phase 2)
 
@@ -166,7 +166,7 @@ The platform must detect failures of its own pipeline **without relying on that 
 **SDK overhead measurement** (NFR-SDK-01/02/04/05):
 
 1. **Pages:** the 3 reference pages from TE-1, each built twice, with and without the SDK (same build otherwise).
-2. **Lab settings:** Chrome via Playwright + CDP, 4× CPU slowdown, Lighthouse mobile network throttling, 10 runs per variant, median.
+2. **Lab settings:** Chrome via Playwright + CDP, 4× CPU slowdown, slow-4G mobile network throttling, 10 runs per variant, median.
 3. **Main-thread time:** collected from a CDP trace by attributing `EvaluateScript`, `FunctionCall` and `TimerFire` slices to the SDK bundle URL. Init cost is measured up to the first idle; ongoing cost is per 10 events (synthetic fetch bursts).
 4. **Long tasks:** long tasks (> 50 ms) with SDK frames are counted; the target is 0.
 5. **Memory:** heap snapshot after 30 min of scripted SPA navigation, with the SDK's retained size compared against the variant without it.

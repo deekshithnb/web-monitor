@@ -134,7 +134,7 @@ The preferred broker is then Redpanda (Kafka API, so not tied to one vendor) or 
 | --- | --- | --- |
 | **`web-vitals` (Google, Apache 2.0)** | Reference implementation of the metric definitions, attribution build, kept up to date with spec changes | One dependency (~2–3 KB gzip for the attribution build **(verify)**) |
 | Own implementation | No dependency | High risk of diverging from Chrome's definitions (NFR-SDK-09) |
-| Build on the Grafana Faro web SDK | Feature-rich | Size and coupling to Faro's data model; the pilot is moving away from Faro |
+| Build on an existing third-party browser SDK | Feature-rich | Size and coupling to another product's data model; the pilot is moving away from its earlier SDK |
 
 **Recommendation:** `web-vitals` (attribution build) as the only runtime dependency of the core SDK. Prototype evidence: the full prototype bundle including it is 7.2 KB gzip.
 

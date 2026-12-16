@@ -2,7 +2,7 @@
 
 Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
-Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages, plus a Grafana-style Metrics dashboard. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
+Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages, plus a Metrics dashboard of charts and gauges. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
 
 ## What It Collects
 
@@ -63,26 +63,108 @@ npm start
 
 ## Configuration
 
-| Variable | Default | Purpose |
+Settings are environment variables: `.env.local` for local development, `.env` for Docker Compose, and the host's settings (for example Vercel → **Settings → Environment Variables**) in production. [`.env.template`](.env.template) lists them all with comments. Generate secrets with `openssl rand -hex 32` and keep them out of git.
+
+### Required
+
+The monitor does not run in production without these three.
+
+| Variable | Example | Purpose | If missing |
+| --- | --- | --- | --- |
+| `MONGODB_URI` | `mongodb+srv://user:pass@cluster0.example.mongodb.net` | MongoDB 7.0+ connection string. Docker Compose sets it for you | Pages show "Storage unavailable"; ingest answers `503` |
+| `INGEST_KEY` | 64 hex characters | Secret every site sends with its data (`X-Web-Monitor-Key`). Keep it on servers only | Production ingest answers `503`. In development, ingest accepts data without a key |
+| `DASHBOARD_PASSWORD` | a long random password | Admin sign-in: can resolve issues and change alerts | Production dashboard answers `503`. In development, the dashboard is open without signing in |
+
+### Good to have
+
+Not required, but set them in every production copy.
+
+| Variable | Default | Purpose | Why set it |
+| --- | --- | --- | --- |
+| `MONITOR_URL` | — | The dashboard's public address, e.g. `https://monitor.example.com` | Alert messages link to the dashboard. Without it, alerts sent by the timer have no link |
+| `MONITOR_NAME` | `Web Monitor` | Name in the sidebar, browser tab and sign-in page, e.g. `Shop Monitor` | Tells copies for different projects apart |
+| `DASHBOARD_VIEWER_PASSWORD` | — | Read-only sign-in: sees every page, cannot resolve issues or change alerts | Share the dashboard without sharing admin rights. Changing either password signs everyone out |
+| `RETENTION_DAYS` | `14` | Days events, errors, traces and logs are kept; older data is deleted automatically. Issues are kept | Match it to your storage size and how far back you look |
+| `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size, e.g. `512` | The Overview shows how full storage is |
+| `SOURCEMAP_KEY` | — | Key build pipelines use to upload source maps | Readable browser stack traces ([Step 3](#step-3-readable-stack-traces-source-maps)). Without it, uploads answer `503` |
+
+### Only for specific features
+
+| Feature | Variable | Default | Purpose |
+| --- | --- | --- | --- |
+| Email alerts | `SMTP_URL` | — | SMTP server, e.g. `smtps://USER:PASSWORD@smtp.example.com:465`; URL-encode special characters in the password |
+| Email alerts | `ALERT_EMAIL_FROM` | — | Sender address, e.g. `Web Monitor <alerts@example.com>`; must be allowed by the SMTP server |
+| Alerts on serverless hosting (Vercel) | `CRON_SECRET` | — | Protects `/api/alerts/check`, which a scheduler calls every minute or few ([alerts guide](docs/alerts.md#how-checks-run)). Without it the endpoint answers `503` |
+| Alerts on long-running servers | `ALERT_CHECK_INTERVAL_SECONDS` | `60` | Seconds between alert checks on Docker, VMs, `npm start`; `0` turns the timer off |
+| Source maps in S3 | `SOURCEMAP_STORAGE` | `mongodb` | `mongodb` (stored in the same database) or `s3` |
+| Source maps in S3 | `SOURCEMAP_S3_BUCKET` | — | Bucket for the maps (required with `s3`) |
+| Source maps in S3 | `SOURCEMAP_S3_PREFIX` | `sourcemaps/` | Key prefix inside the bucket |
+| Source maps in S3 | `SOURCEMAP_S3_ENDPOINT` | — | Only for S3-compatible stores that are not AWS |
+| Source maps in S3 | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | — | Region and credentials; leave the keys out when the server has an IAM role |
+| Several copies on one cluster | `MONGODB_DB` | `web_monitor` | Database name; use one per project or environment |
+| Docker image | `NEXT_OUTPUT`, `PORT` | set by the `Dockerfile` | Standalone server build and port `4000`; `PORT` in `.env` changes the host port in Docker Compose |
+
+### Example: a production `.env`
+
+```env
+# Required
+MONGODB_URI=mongodb+srv://monitor:<password>@cluster0.example.mongodb.net
+INGEST_KEY=<openssl rand -hex 32>
+DASHBOARD_PASSWORD=<long random password>
+
+# Good to have
+MONITOR_URL=https://monitor.example.com
+MONITOR_NAME=Shop Monitor
+DASHBOARD_VIEWER_PASSWORD=<another password>
+RETENTION_DAYS=14
+STORAGE_LIMIT_MB=512
+SOURCEMAP_KEY=<openssl rand -hex 32>
+
+# Email alerts (optional)
+SMTP_URL=smtps://<user>:<password>@smtp.example.com:465
+ALERT_EMAIL_FROM=Shop Monitor <alerts@example.com>
+
+# On Vercel only
+CRON_SECRET=<openssl rand -hex 32>
+```
+
+### Variables on the monitored site
+
+These go on the **site** you connect, not on the monitor ([Integrate a Site](#integrate-a-site-step-by-step)).
+
+**Next.js kit:**
+
+| Variable | Required | Purpose |
 | --- | --- | --- |
-| `MONGODB_URI` | — | **Required.** MongoDB connection string |
-| `MONGODB_DB` | `web_monitor` | Database name |
-| `RETENTION_DAYS` | `14` | Events, errors, spans and logs older than this are deleted automatically. Issues are kept |
-| `INGEST_KEY` | — | Shared secret senders must provide. **Required in production**: without it ingest returns `503` |
-| `DASHBOARD_PASSWORD` | — | Admin password (resolve issues, change alerts). **Required in production**: without it the dashboard returns `503` |
-| `DASHBOARD_VIEWER_PASSWORD` | — | Read-only password: viewers see everything but cannot resolve issues or change alerts. Changing either password signs everyone out |
-| `MONITOR_NAME` | `Web Monitor` | Name in the dashboard header, browser tab and sign-in page |
-| `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size; the Overview then shows how full storage is |
-| `SOURCEMAP_KEY` | — | Key build pipelines use to upload source maps ([kit README](kit/README.md#source-maps)). Without it, uploads answer `503` |
-| `SOURCEMAP_STORAGE` | `mongodb` | Where uploaded maps are kept: `mongodb` (GridFS, in the same database) or `s3` |
-| `SOURCEMAP_S3_BUCKET` | — | S3 bucket for maps. Region and credentials come from `AWS_REGION` and the server's IAM role (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) |
-| `SOURCEMAP_S3_PREFIX` | `sourcemaps/` | Key prefix inside the bucket |
-| `MONITOR_URL` | — | The dashboard's public address, for links in alert messages |
-| `SMTP_URL` | — | SMTP server for email alerts, e.g. `smtps://USER:PASSWORD@email-smtp.eu-west-1.amazonaws.com:465` |
-| `ALERT_EMAIL_FROM` | — | Sender address of alert emails |
-| `CRON_SECRET` | — | Protects `/api/alerts/check` for schedulers ([alerts guide](docs/alerts.md#how-checks-run)) |
-| `ALERT_CHECK_INTERVAL_SECONDS` | `60` | Seconds between alert checks on long-running servers (Docker, `npm start`); `0` = off |
-| `SOURCEMAP_S3_ENDPOINT` | — | Only for S3-compatible stores such as MinIO or Cloudflare R2 |
+| `WEB_MONITOR_URL` | Yes | The monitor's URL. Empty = monitoring off |
+| `WEB_MONITOR_KEY` | Yes | The monitor's `INGEST_KEY`. Server only: never prefix it with `NEXT_PUBLIC_` |
+| `NEXT_PUBLIC_WEB_MONITOR_APP_ID` | Yes | App id shown in the dashboard. Empty = no browser script |
+| `NEXT_PUBLIC_WEB_MONITOR_ENV` | Good to have | Environment, e.g. `production`; defaults to `NODE_ENV` |
+| `NEXT_PUBLIC_WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash; needed for the release filter and source maps. On Vercel it can come from `VERCEL_GIT_COMMIT_SHA` |
+| `WEB_MONITOR_TRACE_SAMPLE_RATE` | No (`1`) | Share of server requests traced, `0`–`1`, for busy sites |
+| `WEB_MONITOR_CAPTURE_CONSOLE` | No (`true`) | `false` = don't send server `console.warn` / `console.error` |
+
+**Node.js kit:**
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `WEB_MONITOR_URL` | Yes | The monitor's URL. Empty = monitoring off |
+| `WEB_MONITOR_KEY` | Yes | The monitor's `INGEST_KEY` |
+| `WEB_MONITOR_APP_ID` | Yes | App id shown in the dashboard |
+| `WEB_MONITOR_ENV` | Good to have | Environment; defaults to `NODE_ENV` |
+| `WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash |
+| `WEB_MONITOR_TRACE_SAMPLE_RATE` | No (`1`) | Share of requests traced, `0`–`1` |
+| `WEB_MONITOR_CAPTURE_CONSOLE` | No (`true`) | `false` = don't send `console.warn` / `console.error` |
+
+**Source map upload (build pipeline):**
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `WEB_MONITOR_URL` | Yes | The monitor's URL |
+| `WEB_MONITOR_SOURCEMAP_KEY` | Yes | The monitor's `SOURCEMAP_KEY` (not the ingest key) |
+| App id and release | Yes | Read from `NEXT_PUBLIC_WEB_MONITOR_APP_ID` / `WEB_MONITOR_APP_ID` and `NEXT_PUBLIC_WEB_MONITOR_RELEASE` / `WEB_MONITOR_RELEASE`, or passed as `--app` and `--release`. The release must match the one the browser reports |
+
+Sites that use only the script tag need no variables: the settings are `data-*` attributes on the tag, and the ingest key lives in the forwarding endpoint on your server ([Path B](#path-b-any-website-with-a-script-tag)).
 
 ## Deploying
 
@@ -100,7 +182,7 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | Path | Purpose | Login |
 | --- | --- | --- |
 | `/` | Overview dashboard | Yes |
-| `/metrics` | Grafana-style panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
+| `/metrics` | Dashboard panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page | Yes |
 | `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
 | `/activity` | Who resolved, ignored or reopened issues, changed alert rules or channels, and signed in; filter by kind | Yes |
@@ -178,18 +260,460 @@ Every item is scrubbed on the server before it is stored, whatever sent it:
 
 Clicks record which element was clicked and its label, never what was typed; session ids are random and not linked to the visitor ([integration guide §3.3](docs/integration-guide.md#33-sessions)). Session replay (recording the screen) is not collected.
 
-## Connect an App
+## Integrate a Site: Step by Step
 
-The [instrumentation kit](kit/README.md) has files to copy into your project:
+This section takes a site from nothing to fully monitored. Follow **Step 1**, then the one path in **Step 2** that matches your site, then the optional steps you want. The detailed references are the [instrumentation kit](kit/README.md), the [integration guide](docs/integration-guide.md) and the [alerts guide](docs/alerts.md).
 
-- **Next.js** ([`kit/nextjs`](kit/nextjs)): browser script, server errors, request traces, logs and upstream calls, in about 15 minutes.
-- **Node.js** ([`kit/node`](kit/node)): one file with no dependencies, for Express, Connect or `node:http`.
+### Step 1. Get the monitor ready
+
+1. **Deploy a monitor** for this project ([Deploying](#deploying), [deploy guide](docs/deploy.md)). Every project gets its own copy, database and passwords.
+2. **Check it runs:** `https://<monitor URL>/healthz` returns `ok`.
+3. **Note three values** you will need on the site:
+
+| Value | Where it comes from | Example |
+| --- | --- | --- |
+| Monitor URL | Where you deployed it | `https://monitor.example.com` |
+| Ingest key | The monitor's `INGEST_KEY` | `openssl rand -hex 32` output |
+| App id, environment, release | You choose them | `my-shop`, `production`, the commit hash |
+
+The **app id** names the site in the dashboard. The **release** should change with every deploy (a commit hash or version); it powers the release filter and readable stack traces.
+
+**Keep the ingest key on the server.** In every path below the browser sends to an endpoint on *your own* domain, and your server adds the key. A key in the browser can be read by anyone, who could then send fake data.
+
+### Step 2. Connect the site (choose one)
+
+| Your site | Path | Time | What you get |
+| --- | --- | --- | --- |
+| Next.js (App Router) | [A](#path-a-nextjs-app-router) | ~15 min | Browser + server: errors, traces, logs, upstream calls, vitals, sessions |
+| Any other website: HTML, WordPress, Magento, React/Vue/Angular SPA | [B](#path-b-any-website-with-a-script-tag) | ~10 min | Browser: errors, vitals, failed requests, slow files, page views, sessions and clicks |
+| A Node.js backend (Express, Connect, `node:http`) | [C](#path-c-nodejs-backend) | ~10 min | Server: errors, traces, logs, upstream calls |
+| Another backend (PHP, Python, Java, Go…) | [D](#path-d-any-other-backend-over-http) | varies | Server errors and upstream calls over HTTP |
+
+A site with a separate front end and back end uses two paths, for example **B** for a React app and **C** for its Express API, with the same app id or two different ones.
+
+#### Path A: Next.js (App Router)
+
+**A1. Copy the kit into your project.** From this repository:
 
 ```bash
 node kit/install.mjs nextjs ../my-shop
 ```
 
-Other websites need only the script tag. The [integration guide](docs/integration-guide.md) covers all cases, script settings, consent and troubleshooting.
+It copies these files (into `src/` if your project has one) and never overwrites an existing file; it lists any it skipped so you can merge them by hand:
+
+| File | Purpose |
+| --- | --- |
+| `instrumentation.ts` | Starts the monitor and tracing when the server starts; reports request and render errors |
+| `lib/web-monitor/server.ts` | Sender, `log`, `traceUpstream`, `recordServerError`, server `console` capture |
+| `lib/web-monitor/tracing.ts` | OpenTelemetry tracing; continues the `traceparent` header the browser script adds |
+| `lib/web-monitor/WebMonitorScript.tsx` | The browser script tag |
+| `lib/web-monitor/TraceMeta.tsx` | Links browser errors on a page to the request that rendered it |
+| `app/api/web-monitor/ingest/route.ts` | Forwards browser data to the monitor and adds the key |
+| `scripts/upload-sourcemaps.mjs` | Source map upload for the build pipeline ([Step 3](#step-3-readable-stack-traces-source-maps)) |
+
+**A2. Install the OpenTelemetry packages** in your project:
+
+```bash
+npm install @opentelemetry/api@^1.9.1 @opentelemetry/sdk-trace@^2.11.0 @opentelemetry/context-async-hooks@^2.11.0
+```
+
+**A3. Add the environment variables** (`.env.local` locally; your host's settings in production):
+
+```env
+WEB_MONITOR_URL=https://monitor.example.com   # empty = monitoring off
+WEB_MONITOR_KEY=<the monitor's INGEST_KEY>     # server only: never prefix with NEXT_PUBLIC_
+NEXT_PUBLIC_WEB_MONITOR_APP_ID=my-shop          # empty = no browser script
+NEXT_PUBLIC_WEB_MONITOR_ENV=production
+NEXT_PUBLIC_WEB_MONITOR_RELEASE=                # e.g. the commit hash; see below
+# Optional
+WEB_MONITOR_TRACE_SAMPLE_RATE=1                 # share of requests traced, 0–1
+WEB_MONITOR_CAPTURE_CONSOLE=true                # false = don't send server console.warn/error
+```
+
+**A4. Update `next.config.ts`.** The rewrite serves the browser script from your own domain; the `env` block fills in the release automatically on Vercel. Merge with what you already have:
+
+```ts
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  // Readable browser stack traces (Step 3). Remove if you don't upload maps.
+  productionBrowserSourceMaps: true,
+  env: {
+    NEXT_PUBLIC_WEB_MONITOR_RELEASE:
+      process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "",
+  },
+  async rewrites() {
+    const webMonitorUrl = process.env.WEB_MONITOR_URL?.trim();
+    if (!webMonitorUrl) return [];
+    return [
+      { source: "/api/web-monitor/monitor.js", destination: `${webMonitorUrl.replace(/\/$/, "")}/monitor/v2.js` },
+    ];
+  },
+};
+
+export default nextConfig;
+```
+
+**A5. Let the monitor's routes through `proxy.ts` / `middleware.ts`** if you have one that requires login or rewrites `/api/*`:
+
+```ts
+export const config = {
+  // Skip the web monitor's script and ingest routes, plus static files.
+  matcher: ["/((?!api/web-monitor|_next/static|_next/image|favicon.ico).*)"],
+};
+```
+
+**A6. Add the browser script to the root layout** (`app/layout.tsx`), once, inside `<body>`:
+
+```tsx
+import { WebMonitorScript } from "@/lib/web-monitor/WebMonitorScript";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        {children}
+        <WebMonitorScript />
+      </body>
+    </html>
+  );
+}
+```
+
+Useful props, all optional:
+
+```tsx
+<WebMonitorScript
+  consent="required"                         // send nothing until WebMonitor.setConsent(true)
+  sampleRate={0.5}                           // record half of the sessions (errors are always sent)
+  ignoreErrors="Loading chunk,/^AbortError/" // text or /regex/, comma-separated
+  ignoreUrls="chat-widget,ads.example.com"   // third-party scripts and calls to ignore
+  traceOrigins={["https://api.example.com"]} // other origins that accept a traceparent header (CORS must allow it)
+  nonce={nonce}                              // if your CSP uses nonces
+/>
+```
+
+**A7. Link page errors to the server request (optional).** In pages whose browser errors you want to trace back to the request that rendered them:
+
+```tsx
+import { Suspense } from "react";
+import { TraceMeta } from "@/lib/web-monitor/TraceMeta";
+
+export default function ProductPage() {
+  return (
+    <>
+      <Suspense fallback={null}>
+        <TraceMeta />
+      </Suspense>
+      {/* page content */}
+    </>
+  );
+}
+```
+
+`TraceMeta` makes that part of the page render per request, so leave it out of pages you want fully static. The page's later `fetch` and XHR calls are linked automatically: the script adds a `traceparent` header to same-origin requests, and the kit continues that trace.
+
+**A8. Instrument your own code.** Uncaught request and render errors are reported without any code. Add these where they help:
+
+```ts
+import { log, recordServerError, traceUpstream } from "@/lib/web-monitor/server";
+
+// A call to another service (Magento, payments, search): timed, failures recorded,
+// listed under Requests and shown inside the request's trace.
+const cart = await traceUpstream("Magento: getCart", MAGENTO_GRAPHQL_URL, async (report) => {
+  const res = await fetch(MAGENTO_GRAPHQL_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const json = await res.json();
+  // Failures that don't throw, such as GraphQL errors inside a 200 response:
+  if (json.errors) report({ ok: false, status: res.status, reason: "graphql", message: json.errors[0]?.message });
+  return json.data;
+});
+
+// Log lines, linked to the current request's trace. Values go in the second argument.
+log.info("Cart loaded", { items: cart.items.length });
+log.warn("Price fallback used", { sku });
+
+// Errors you catch yourself.
+try {
+  await sendConfirmationEmail(order);
+} catch (error) {
+  recordServerError(error, "/checkout", { kind: "email" });
+}
+```
+
+On a consent banner, call `window.WebMonitor?.setConsent(true)` when the visitor accepts and `setConsent(false)` when they decline.
+
+#### Path B: Any website with a script tag
+
+**B1. Add a forwarding endpoint on your own domain** that passes the browser's batches to the monitor and adds the key. Pick the one for your server.
+
+*Nginx* (also serves the script from your domain, so no CSP change is needed):
+
+```nginx
+# Inside your site's server { } block.
+location = /web-monitor/monitor.js {
+    proxy_pass https://monitor.example.com/monitor/v2.js;
+    proxy_ssl_server_name on;
+    proxy_set_header Host monitor.example.com;
+    proxy_set_header Cookie "";
+}
+
+location = /web-monitor/ingest {
+    limit_except POST { deny all; }
+    client_max_body_size 256k;
+    proxy_pass https://monitor.example.com/ingest;
+    proxy_ssl_server_name on;
+    proxy_set_header Host monitor.example.com;
+    proxy_set_header Cookie "";                          # never forward the site's cookies
+    proxy_set_header X-Web-Monitor-Key "<INGEST_KEY>";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 5s;
+}
+```
+
+Reload with `sudo nginx -t && sudo systemctl reload nginx`.
+
+*PHP* (WordPress, Magento, any PHP host without Nginx access): save as `web-monitor-ingest.php` in the web root, and set `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` in the server environment (or replace the `getenv` calls):
+
+```php
+<?php
+// Forwards browser telemetry to the web monitor and adds the ingest key,
+// so the key never reaches the browser. Always answers 204: a monitor
+// outage must never affect visitors.
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
+$max = 256 * 1024;
+$body = file_get_contents('php://input', false, null, 0, $max + 1);
+if ($body === false || strlen($body) > $max) {
+    http_response_code(413);
+    exit;
+}
+$url = rtrim((string) getenv('WEB_MONITOR_URL'), '/');
+$key = (string) getenv('WEB_MONITOR_KEY');
+if ($url !== '' && $key !== '') {
+    $ch = curl_init($url . '/ingest');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $body,
+        CURLOPT_HTTPHEADER => ['Content-Type: text/plain', 'X-Web-Monitor-Key: ' . $key],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_TIMEOUT => 5,
+    ]);
+    curl_exec($ch);
+    curl_close($ch);
+}
+http_response_code(204);
+```
+
+*Node.js / Express* (an SPA served by a Node server):
+
+```js
+app.post("/web-monitor/ingest", express.text({ type: "*/*", limit: "256kb" }), async (req, res) => {
+  try {
+    await fetch(`${process.env.WEB_MONITOR_URL.replace(/\/$/, "")}/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain", "X-Web-Monitor-Key": process.env.WEB_MONITOR_KEY },
+      body: req.body,
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // Best effort: never let a monitor outage affect visitors.
+  }
+  res.status(204).end();
+});
+```
+
+**B2. Add the script tag to every page**, in the `<head>`:
+
+```html
+<!-- With the Nginx setup (script and endpoint on your domain): -->
+<script
+  src="/web-monitor/monitor.js"
+  data-endpoint="/web-monitor/ingest"
+  data-app-id="my-site"
+  data-env="production"
+  data-release="2026.12.17"
+  defer
+></script>
+
+<!-- With the PHP or Express endpoint (script loaded from the monitor): -->
+<script
+  src="https://monitor.example.com/monitor/v2.js"
+  data-endpoint="/web-monitor-ingest.php"
+  data-app-id="my-site"
+  data-env="production"
+  data-release="2026.12.17"
+  defer
+></script>
+```
+
+When the script loads from the monitor's domain and your site has a Content Security Policy, add the monitor URL to `script-src`. Where to put the tag:
+
+| Platform | Where |
+| --- | --- |
+| Plain HTML | The `<head>` of the shared header or each page |
+| Magento 2 | Admin → **Content → Design → Configuration** → your store view → **HTML Head → Scripts and Style Sheets**, then flush the cache. With Magento's CSP module in enforce mode, allow the monitor domain in `csp_whitelist.xml` (not needed with the Nginx setup) |
+| WordPress | The theme's `header.php` before `</head>`, or a "header scripts" plugin |
+| React / Vue / Angular SPA | `index.html` (`public/index.html` or the project root for Vite). Client-side route changes are recorded automatically |
+| Shopify or other hosted shops | The theme's layout file (`theme.liquid`); a forwarding endpoint needs a server you control, otherwise see the direct option below |
+
+**Direct sending, for internal or test sites only:** skip B1 and point the tag at the monitor with the key, `data-endpoint="https://monitor.example.com/ingest" data-key="<INGEST_KEY>"`. The key is then public, and the CSP needs the monitor in `connect-src` too.
+
+**B3. Script settings** (all optional, as `data-*` attributes; full list in the [integration guide](docs/integration-guide.md#31-script-settings)):
+
+| Attribute | Example | Effect |
+| --- | --- | --- |
+| `data-consent` | `required` | Send nothing until the site calls `window.WebMonitor.setConsent(true)` |
+| `data-sample-rate` | `0.25` | Record performance and journeys for one session in four; errors are always sent |
+| `data-ignore-errors` | `Loading chunk,/^AbortError/` | Drop matching error messages |
+| `data-ignore-urls` | `chat-widget,ads.example.com` | Drop errors from, and timings of, matching scripts and requests |
+| `data-sessions` | `false` | No session id and no clicks |
+| `data-click-text` | `false` | Clicks record the element only, not its label |
+| `data-trace-origins` | `https://api.example.com` | Also add the `traceparent` header to calls to these origins (their CORS must allow it) |
+
+Add `data-monitor-private` to any element whose text must never be recorded in clicks, such as a greeting with the visitor's name. Report errors you catch yourself with `window.WebMonitor?.captureError(error, { area: "checkout" })`.
+
+#### Path C: Node.js backend
+
+**C1. Copy the kit file** (one file, no dependencies; Node.js 18+, ES modules):
+
+```bash
+node kit/install.mjs node ../my-api lib
+```
+
+**C2. Set the environment variables:**
+
+```env
+WEB_MONITOR_URL=https://monitor.example.com
+WEB_MONITOR_KEY=<the monitor's INGEST_KEY>
+WEB_MONITOR_APP_ID=my-api
+WEB_MONITOR_ENV=production
+WEB_MONITOR_RELEASE=<commit hash>
+WEB_MONITOR_TRACE_SAMPLE_RATE=1     # optional, 0–1
+```
+
+**C3. Wire it into Express:**
+
+```js
+import express from "express";
+import { errorHandler, flush, log, requestHandler, startWebMonitor, traceUpstream } from "./lib/web-monitor.mjs";
+
+startWebMonitor(); // reads the WEB_MONITOR_* variables; does nothing when WEB_MONITOR_URL is empty
+
+const app = express();
+app.use(requestHandler()); // first: one trace per request, named by its route pattern
+
+app.get("/orders/:id", async (req, res) => {
+  const order = await traceUpstream("Orders API: get", ORDERS_URL, () =>
+    fetch(`${ORDERS_URL}/${req.params.id}`).then((r) => r.json()),
+  );
+  log.info("Order viewed", { status: order.status });
+  res.json(order);
+});
+
+app.use(errorHandler()); // after your routes: reports errors passed to next(err) or thrown
+
+const server = app.listen(3000);
+
+// Send the last batch before the process exits.
+process.on("SIGTERM", async () => {
+  server.close();
+  await flush();
+  process.exit(0);
+});
+```
+
+For `node:http`, Fastify, Koa or Hono, wrap each request in `withRequest(req, res, handler)` and call `setRoute("/orders/:id")` once the route is known ([kit README](kit/README.md#4-other-servers)). For server-rendered HTML, put `<meta name="traceparent" content="${traceparent()}">` in the head to link the page's browser errors to the request.
+
+#### Path D: Any other backend over HTTP
+
+Post a JSON array to `<monitor URL>/api/ingest` with the `X-Web-Monitor-Key` header. Batch items and send every few seconds, and never let a failed send affect the app:
+
+```bash
+curl -X POST "https://monitor.example.com/api/ingest" \
+  -H "Content-Type: application/json" \
+  -H "X-Web-Monitor-Key: $WEB_MONITOR_KEY" \
+  -d '[{"type":"server-error","appId":"shop-api","env":"production","url":"/orders/:id","ts":1765370000000,
+        "data":{"name":"TimeoutError","message":"Payment provider timed out","stack":"...","kind":"request"}}]'
+```
+
+Send the route pattern (`/orders/:id`), not the real path, so errors group into one issue. The full format, including traces and logs, is under [`POST /api/ingest`](#post-apiingest).
+
+### Step 3. Readable stack traces (source maps)
+
+Production JavaScript is minified, so browser stacks read like `a1b2.js:1:3070`. Upload the build's source maps and issue pages show the original file, line, function and code.
+
+1. **On the monitor**, set `SOURCEMAP_KEY` (`openssl rand -hex 32`).
+2. **Make the build write maps:** Next.js `productionBrowserSourceMaps: true`; Vite `build: { sourcemap: "hidden" }`; webpack `devtool: "hidden-source-map"`.
+3. **Use the same release** in the build's upload and in the browser script (`NEXT_PUBLIC_WEB_MONITOR_RELEASE` or `data-release`).
+4. **Upload after every build** with the script the kit copied into `scripts/` (`node kit/install.mjs scripts ../my-site` copies only that):
+
+```bash
+# Next.js
+next build && node scripts/upload-sourcemaps.mjs --dir .next/static --url-prefix /_next/static --delete
+
+# Vite (assets served from the site root)
+vite build && node scripts/upload-sourcemaps.mjs --dir dist --url-prefix / --delete
+```
+
+The script reads `WEB_MONITOR_URL`, `WEB_MONITOR_SOURCEMAP_KEY` (the monitor's `SOURCEMAP_KEY`), the app id and the release from the environment. `--delete` removes the maps after uploading so they are not public. In GitHub Actions, for example:
+
+```yaml
+- name: Build and upload source maps
+  run: |
+    npm ci
+    npm run build
+    node scripts/upload-sourcemaps.mjs --dir .next/static --url-prefix /_next/static --delete
+  env:
+    WEB_MONITOR_URL: ${{ vars.WEB_MONITOR_URL }}
+    WEB_MONITOR_SOURCEMAP_KEY: ${{ secrets.WEB_MONITOR_SOURCEMAP_KEY }}
+    NEXT_PUBLIC_WEB_MONITOR_APP_ID: my-shop
+    NEXT_PUBLIC_WEB_MONITOR_RELEASE: ${{ github.sha }}
+```
+
+A failed upload only warns, so a monitor outage never blocks a deploy (`--strict` fails the build instead). More in the [kit README](kit/README.md#source-maps).
+
+### Step 4. Alerts
+
+1. Open **Alerts** in the dashboard (signed in with the admin password).
+2. Add a channel: **Slack** (an incoming webhook URL), **Email** (set `SMTP_URL` and `ALERT_EMAIL_FROM` on the monitor first) or **Webhook**. Click **Test**.
+3. Click **Add recommended rules**: new issue, issue came back, error spike, slow pages and failing upstream call.
+4. Set `MONITOR_URL` on the monitor so messages link to the dashboard. On Vercel, also set `CRON_SECRET` and schedule `/api/alerts/check` ([alerts guide](docs/alerts.md#how-checks-run)).
+
+### Step 5. Team access
+
+- Share `DASHBOARD_PASSWORD` only with people who resolve issues and change alerts.
+- Set `DASHBOARD_VIEWER_PASSWORD` for everyone else: they see all pages but cannot change anything.
+- Everyone types their name at sign-in; **Activity** lists who resolved issues, changed alerts and signed in.
+
+### Step 6. Check that it works
+
+| Check | How | Expected |
+| --- | --- | --- |
+| Monitor up | Open `https://<monitor URL>/healthz` | `ok` |
+| Browser data | Open the site, browse 2–3 pages, switch to another tab | In DevTools → Network, the ingest request (`/api/web-monitor/ingest` or your endpoint) answers `204` or `202` |
+| Dashboard | **Overview** or **Metrics**, range **Last hour**, your environment | Page views and vitals within seconds |
+| Browser errors | Run `setTimeout(() => { throw new Error("monitor test") })` in the site's console, then switch tabs | A new issue under **Issues**; an alert if rules are set |
+| Sessions | **Sessions** | Your visit as a timeline of pages and clicks |
+| Server (paths A, C) | Load a page that calls an upstream service | **Traces** lists the request; **Requests** lists the call; `log.info` lines appear under **Logs** |
+| Request traces | Make a same-origin request fail | In the session timeline, the failed request has a **trace** link |
+| Source maps | Open the test issue after a deploy with uploaded maps | The stack shows your original file and line |
+
+### Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| No ingest request in the Network tab | Consent not given (`data-consent="required"`), the app id is empty, the tag is missing, or the visit was sampled out |
+| Ingest answers `204` but the dashboard stays empty | The forwarding endpoint sends a wrong or no key (it hides the monitor's `401` on purpose); check `WEB_MONITOR_KEY` / `X-Web-Monitor-Key` |
+| `monitor.js` returns 404 | `WEB_MONITOR_URL` is empty or not the bare monitor URL |
+| Script blocked in the console (CSP) | Serve the script from your domain (Nginx setup, Next.js rewrite) or add the monitor URL to `script-src` |
+| Browser data arrives, server data does not | Server variables are missing at runtime, or `instrumentation.ts` is not next to `app/` |
+| Stacks stay minified | Maps not uploaded for that release, a different release in the upload, or a wrong `--url-prefix` |
+| Errors from one bug are split into many issues | The route sent is the real path (`/orders/123`), not the pattern (`/orders/:id`) |
+
+More cases are in the [integration guide](docs/integration-guide.md#7-troubleshooting).
 
 ## Project Structure
 
@@ -197,7 +721,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 .
 ├── app/
 │   ├── page.tsx              # Overview dashboard
-│   ├── metrics/              # Grafana-style dashboard
+│   ├── metrics/              # Metrics dashboard (charts and gauges)
 │   ├── issues/               # Issues list, issue detail, status actions
 │   ├── sessions/             # Sessions list and session timeline
 │   ├── alerts/               # Alert rules, channels, history; settings actions

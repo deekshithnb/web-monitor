@@ -958,7 +958,7 @@ button.link-button {
   align-items: center;
 }
 
-/* Metrics (Grafana-style panels). Series colors follow the validated
+/* Metrics dashboard panels. Series colors follow the validated
    reference palette; dark mode has its own steps, not an inversion. */
 
 .shell-wide {

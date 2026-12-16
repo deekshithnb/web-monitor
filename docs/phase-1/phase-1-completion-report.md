@@ -137,8 +137,8 @@ Columns follow the chain Feature → Requirement → Privacy → NFR → Validat
 
 | Feature | Requirement IDs | Privacy | NFR | Validation method |
 | --- | --- | --- | --- | --- |
-| F-RUM-01 | M-01, M-02, M-03, EV-01 | PRV-11 | NFR-SDK-02, NFR-SDK-09 | DevTools/Lighthouse comparison ±10%; Playwright interaction fixtures |
-| F-RUM-02 | M-04, M-05, EV-01 | — | NFR-SDK-09 | DevTools/Lighthouse ±10% |
+| F-RUM-01 | M-01, M-02, M-03, EV-01 | PRV-11 | NFR-SDK-02, NFR-SDK-09 | DevTools comparison ±10%; Playwright interaction fixtures |
+| F-RUM-02 | M-04, M-05, EV-01 | — | NFR-SDK-09 | DevTools ±10% |
 | F-RUM-03 | M-06, M-07, EV-02 | — | NFR-SDK-09 | Fixture server with injected phase delays |
 | F-RUM-04 | M-08, EV-03 | PRV-02 | NFR-SDK-05 | Fixture page with known assets |
 | F-RUM-05 | M-09, M-10, EV-04 | PRV-11 | NFR-SDK-02 | Busy-loop fixture |

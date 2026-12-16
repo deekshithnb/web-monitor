@@ -107,7 +107,7 @@ Already sends errors (`onRequestError`, unhandled rejections) and upstream call 
 - **Logs:** a `log.info / log.warn / log.error` helper in `webMonitor.ts` that attaches the active `traceId` and `spanId`. Server `console.warn` and `console.error` output is sent the same way (`WEB_MONITOR_CAPTURE_CONSOLE=false` turns that off).
 - **Errors:** attach the active `traceId` to each server error, so an issue opens its trace.
 
-This step adds three dependencies to elementvape: `@opentelemetry/api` and `@opentelemetry/sdk-trace`, which were already in its dependency tree through Grafana Faro, and `@opentelemetry/context-async-hooks`, the only new package. `@vercel/otel` was not used: it brings more packages, and Next.js already creates the request, render and fetch spans.
+This step adds three dependencies to elementvape: `@opentelemetry/api` and `@opentelemetry/sdk-trace`, which were already in its dependency tree, and `@opentelemetry/context-async-hooks`, the only new package. `@vercel/otel` was not used: it brings more packages, and Next.js already creates the request, render and fetch spans.
 
 ## 6. Ingest endpoint
 

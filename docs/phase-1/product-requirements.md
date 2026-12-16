@@ -26,7 +26,7 @@ Privacy references (`PRV-`, `SEC-`) and NFR references (`NFR-`) point to the sib
 
 A self-hostable, framework-agnostic frontend observability product. It lets engineering teams see how real users experience their web applications (speed, errors, API behaviour), connect those experiences to backend work, and get alerted when this degrades. It is privacy-aware by default, costs far less to run than commercial RUM suites, and is built on open standards: W3C Trace Context, OpenTelemetry and the Web Vitals definitions.
 
-**Positioning:** a focused alternative to Grafana Faro, Sentry Performance, Datadog RUM and New Relic Browser for teams that want:
+**Positioning:** a focused, self-hosted monitoring tool, built from scratch, for teams that want:
 
 1. predictable infrastructure cost instead of per-session pricing;
 2. data that stays in their own infrastructure;
@@ -209,10 +209,10 @@ Common required attributes for every browser metric:
 
 | ID | Metric | Description | Type / unit | Collection method | Browser support | Standard | Extra attributes | Privacy concern | Priority | Validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| M-01 | LCP | Render time of the largest image or text block in the viewport | float, ms | `web-vitals` `onLCP` (PerformanceObserver `largest-contentful-paint`) | Chromium; Firefox 122+; Safari 26+ (verify exact versions in Phase 2). No data where unsupported, never estimated | Largest Contentful Paint (W3C draft), Web Vitals | element selector, resource URL (scrubbed), load delay / render delay breakdown, rating | Element selector may include IDs or text-derived classes → PRV-11 | Must | Compare with Chrome DevTools Performance panel and Lighthouse on reference pages; ±10% |
+| M-01 | LCP | Render time of the largest image or text block in the viewport | float, ms | `web-vitals` `onLCP` (PerformanceObserver `largest-contentful-paint`) | Chromium; Firefox 122+; Safari 26+ (verify exact versions in Phase 2). No data where unsupported, never estimated | Largest Contentful Paint (W3C draft), Web Vitals | element selector, resource URL (scrubbed), load delay / render delay breakdown, rating | Element selector may include IDs or text-derived classes → PRV-11 | Must | Compare with the Chrome DevTools Performance panel on reference pages; ±10% |
 | M-02 | INP | Worst (≈p98) interaction latency over the page lifetime | float, ms | `web-vitals` `onINP` (Event Timing API) | Chromium only today; others report nothing | Event Timing (W3C), Web Vitals | interaction target selector, type, input delay / processing / presentation split, rating | Target selector → PRV-11 | Must | Scripted interactions with a known blocking handler (e.g. 300 ms busy loop) in Playwright |
 | M-03 | CLS | Largest session window of unexpected layout shifts | float, unitless | `web-vitals` `onCLS` (Layout Instability API) | Chromium only | Layout Instability (WICG), Web Vitals | largest shift target selector, shift time | Selector → PRV-11 | Must | Fixture page that injects a known shift; compare with DevTools |
-| M-04 | FCP | First text or image painted | float, ms | `web-vitals` `onFCP` (Paint Timing) | All evergreen browsers | Paint Timing (W3C) | rating | None | Must | DevTools / Lighthouse ±10% |
+| M-04 | FCP | First text or image painted | float, ms | `web-vitals` `onFCP` (Paint Timing) | All evergreen browsers | Paint Timing (W3C) | rating | None | Must | DevTools ±10% |
 | M-05 | TTFB | Navigation start to first response byte | float, ms | `web-vitals` `onTTFB` (Navigation Timing L2) | All evergreen browsers | Navigation Timing L2 | waiting / DNS / connection / request phases | None | Must | Server-side timing header vs measured; ±10% |
 | M-06 | Navigation timing breakdown | DNS, TCP, TLS, request, response, DOM processing, load phases | object of floats, ms | `performance.getEntriesByType('navigation')` | All evergreen browsers | Navigation Timing L2 | navigation type (navigate, reload, back-forward, prerender) | None | Must | Fixture server with injected delays per phase |
 | M-07 | Page-load duration | `loadEventEnd` relative to navigation start | float, ms | Navigation Timing | All | Navigation Timing L2 | — | None | Must | As M-06 |

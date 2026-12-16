@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-// Re-renders the page on a timer, like Grafana's refresh picker. The choice
+// Re-renders the page on a timer chosen in the filter bar. The choice
 // is remembered in this browser only.
 
 const OPTIONS = [
