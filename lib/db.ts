@@ -4,6 +4,7 @@ import type {
   AlertEventDoc,
   AlertRuleDoc,
   AlertStateDoc,
+  AuditDoc,
   ErrorDoc,
   EventDoc,
   IssueDoc,
@@ -24,10 +25,14 @@ export type Store = {
   alertChannels: Collection<AlertChannelDoc>;
   alertEvents: Collection<AlertEventDoc>;
   alertState: Collection<AlertStateDoc>;
+  audit: Collection<AuditDoc>;
 };
 
 /** Alert history is kept longer than telemetry, to compare incidents. */
 export const ALERT_HISTORY_DAYS = 90;
+
+/** The activity log (who changed what) is kept for a year. */
+export const AUDIT_DAYS = 365;
 
 const EXPIRING = ["events", "errors", "spans", "logs"] as const;
 
@@ -66,6 +71,7 @@ async function connect(): Promise<Store> {
     alertChannels: db.collection("alert_channels"),
     alertEvents: db.collection("alert_events"),
     alertState: db.collection("alert_state"),
+    audit: db.collection("audit_log"),
   };
   await ensureIndexes(store);
   return store;
@@ -133,6 +139,7 @@ async function ensureIndexes(s: Store) {
     s.issues.createIndex({ createdAt: 1 }, { partialFilterExpression: { createdAt: { $exists: true } } }),
     s.issues.createIndex({ reopenedAt: 1 }, { partialFilterExpression: { reopenedAt: { $exists: true } } }),
     s.alertEvents.createIndex({ firedAt: 1 }, { expireAfterSeconds: ALERT_HISTORY_DAYS * 86400 }),
+    s.audit.createIndex({ at: 1 }, { expireAfterSeconds: AUDIT_DAYS * 86400 }),
     ...EXPIRING.map((name) => ensureTtl(s.db, name, ttlSeconds)),
   ]);
 }

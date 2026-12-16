@@ -110,7 +110,7 @@ export default function ProductPage() {
 }
 ```
 
-A browser error on that page then shows **Open the request trace** in the monitor. `TraceMeta` reads the current request (`connection()`), so that part of the page renders per request; with `cacheComponents` the `<Suspense>` is required, and without it the whole page becomes dynamic. Leave it out of pages you want fully static.
+A browser error on that page then shows **Open the request trace** in the monitor. Requests the page makes later need nothing extra: the browser script adds a `traceparent` header to the site's own `fetch` and XHR calls, and the kit continues that trace (see the [integration guide](../docs/integration-guide.md#35-request-traces)). `TraceMeta` reads the current request (`connection()`), so that part of the page renders per request; with `cacheComponents` the `<Suspense>` is required, and without it the whole page becomes dynamic. Leave it out of pages you want fully static.
 
 ### 7. Use it in your code
 

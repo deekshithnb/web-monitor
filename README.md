@@ -10,11 +10,13 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 
 - Core Web Vitals: LCP, CLS, INP, FCP and TTFB, with attribution data for suggested fixes
 - Long main-thread tasks (over 50 ms)
+- Slow files: images, stylesheets, scripts and fonts over 1 s or 500 KB (at most 5 per page view)
 - JavaScript errors, unhandled promise rejections and `console.error` calls, with stack trace, browser family and OS (not the full user agent)
 - Failed and slow fetch / XMLHttpRequest calls (query strings are never sent)
 - Page views, including client-side route changes
 - Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
+- A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#35-request-traces))
 - Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
 - Alerts: new issue, issue came back, error spike, slow pages and failing upstream calls, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
 - Readable stack traces: minified browser stacks are shown with the original file, line, function and surrounding code once the build's source maps are uploaded
@@ -67,7 +69,8 @@ npm start
 | `MONGODB_DB` | `web_monitor` | Database name |
 | `RETENTION_DAYS` | `14` | Events, errors, spans and logs older than this are deleted automatically. Issues are kept |
 | `INGEST_KEY` | — | Shared secret senders must provide. **Required in production**: without it ingest returns `503` |
-| `DASHBOARD_PASSWORD` | — | Dashboard password. **Required in production**: without it the dashboard returns `503` |
+| `DASHBOARD_PASSWORD` | — | Admin password (resolve issues, change alerts). **Required in production**: without it the dashboard returns `503` |
+| `DASHBOARD_VIEWER_PASSWORD` | — | Read-only password: viewers see everything but cannot resolve issues or change alerts. Changing either password signs everyone out |
 | `MONITOR_NAME` | `Web Monitor` | Name in the dashboard header, browser tab and sign-in page |
 | `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size; the Overview then shows how full storage is |
 | `SOURCEMAP_KEY` | — | Key build pipelines use to upload source maps ([kit README](kit/README.md#source-maps)). Without it, uploads answer `503` |
@@ -100,6 +103,7 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/metrics` | Grafana-style panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page | Yes |
 | `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
+| `/activity` | Who resolved, ignored or reopened issues, changed alert rules or channels, and signed in; filter by kind | Yes |
 | `/sessions` | Visitor sessions: entry and exit page, pages, clicks, errors, length; filter by errors, rage clicks or a visited page | Yes |
 | `/sessions/<id>` | One session as a timeline of page views, clicks, failed requests, poor vitals and errors | Yes |
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
@@ -197,6 +201,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── issues/               # Issues list, issue detail, status actions
 │   ├── sessions/             # Sessions list and session timeline
 │   ├── alerts/               # Alert rules, channels, history; settings actions
+│   ├── activity/             # Activity log (who changed what)
 │   ├── api/alerts/check/route.ts  # Alert checks for schedulers
 │   ├── traces/               # Traces list and trace timeline
 │   ├── logs/                 # Logs list
@@ -223,7 +228,8 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── sourcemaps.ts         # Source map storage, cleanup and stack resolving
 │   ├── sourcemap-storage.ts  # Map files in MongoDB GridFS or S3
 │   ├── scrub.ts              # Personal-data scrubbing
-│   └── auth.ts, secrets.ts   # Session cookie and secret comparison
+│   ├── audit.ts              # Activity log writes and queries
+│   └── auth.ts, session.ts, secrets.ts  # Session cookie (role and name), admin checks, secret comparison
 ├── components/               # Sidebar (collapsible; state kept in a cookie), page header, filter bar, tables, bar chart, vital cards
 │   └── charts/               # Metrics panels: time series (client), gauges, stats, bar gauges, auto-refresh
 ├── proxy.ts                  # Requires the login cookie on dashboard pages

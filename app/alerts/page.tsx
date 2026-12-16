@@ -6,6 +6,7 @@ import { CHANNEL_TYPES, channelTarget, getAlertsOverview, type AlertsOverview } 
 import { listFilterOptions } from "@/lib/db";
 import { firstParam } from "@/lib/filters";
 import { formatTime } from "@/lib/format";
+import { canEdit } from "@/lib/session";
 import {
   addRecommendedRulesAction,
   deleteChannelAction,
@@ -27,6 +28,7 @@ export default async function AlertsPage({
   let data: AlertsOverview | null = null;
   let envs: string[] = [];
   let loadError: string | null = null;
+  const editable = await canEdit();
   try {
     [data, { envs }] = await Promise.all([getAlertsOverview(), listFilterOptions()]);
   } catch (err) {
@@ -38,21 +40,24 @@ export default async function AlertsPage({
     <div className="shell">
       <Header current="/alerts" />
       <Notice notice={firstParam(sp.notice)} error={firstParam(sp.error)} />
-      {data ? <AlertsView d={data} envs={envs} /> : <StorageError message={loadError} />}
+      {editable ? null : <p className="notice">Read-only access: sign in with the admin password to change alerts.</p>}
+      {data ? <AlertsView d={data} envs={envs} editable={editable} /> : <StorageError message={loadError} />}
     </div>
   );
 }
 
-function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
+function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; editable: boolean }) {
   const channelName = new Map(d.channels.map((c) => [c._id.toHexString(), c.name]));
   return (
     <>
       <section className="card section">
         <div className="section-head">
           <h2>Rules</h2>
-          <Link className="button" href="/alerts/rules/new">
-            Add rule
-          </Link>
+          {editable ? (
+            <Link className="button" href="/alerts/rules/new">
+              Add rule
+            </Link>
+          ) : null}
         </div>
         {d.rules.length ? (
           <div className="table-wrap">
@@ -88,21 +93,27 @@ function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
                     </td>
                     <td className="nowrap muted hide-narrow">{r.lastFiredAt ? formatTime(r.lastFiredAt) : "Never"}</td>
                     <td>
-                      <form action={toggleRuleAction}>
-                        <input type="hidden" name="id" value={r._id.toHexString()} />
-                        <input type="hidden" name="enabled" value={String(!r.enabled)} />
-                        <button type="submit" className={r.enabled ? "secondary" : undefined} aria-label={`Turn ${r.name} ${r.enabled ? "off" : "on"}`}>
-                          {r.enabled ? "On" : "Off"}
-                        </button>
-                      </form>
+                      {editable ? (
+                        <form action={toggleRuleAction}>
+                          <input type="hidden" name="id" value={r._id.toHexString()} />
+                          <input type="hidden" name="enabled" value={String(!r.enabled)} />
+                          <button type="submit" className={r.enabled ? "secondary" : undefined} aria-label={`Turn ${r.name} ${r.enabled ? "off" : "on"}`}>
+                            {r.enabled ? "On" : "Off"}
+                          </button>
+                        </form>
+                      ) : (
+                        <span className="muted">{r.enabled ? "On" : "Off"}</span>
+                      )}
                     </td>
                     <td>
-                      <form action={deleteRuleAction}>
-                        <input type="hidden" name="id" value={r._id.toHexString()} />
-                        <button className="link-button" aria-label={`Delete ${r.name}`}>
-                          Delete
-                        </button>
-                      </form>
+                      {editable ? (
+                        <form action={deleteRuleAction}>
+                          <input type="hidden" name="id" value={r._id.toHexString()} />
+                          <button className="link-button" aria-label={`Delete ${r.name}`}>
+                            Delete
+                          </button>
+                        </form>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -112,20 +123,22 @@ function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
         ) : (
           <div className="empty">
             <p>No alert rules yet. Start with the recommended set: new issue, issue came back, error spike, slow pages and failing upstream call.</p>
-            <form action={addRecommendedRulesAction} className="filters">
-              <label>
-                <span className="muted">Environment</span>
-                <select name="env" defaultValue={envs.includes("production") ? "production" : "all"}>
-                  <option value="all">All</option>
-                  {envs.map((e) => (
-                    <option key={e} value={e}>
-                      {e}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="submit">Add recommended rules</button>
-            </form>
+            {editable ? (
+              <form action={addRecommendedRulesAction} className="filters">
+                <label>
+                  <span className="muted">Environment</span>
+                  <select name="env" defaultValue={envs.includes("production") ? "production" : "all"}>
+                    <option value="all">All</option>
+                    {envs.map((e) => (
+                      <option key={e} value={e}>
+                        {e}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit">Add recommended rules</button>
+              </form>
+            ) : null}
           </div>
         )}
       </section>
@@ -133,13 +146,15 @@ function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
       <section className="card section">
         <div className="section-head">
           <h2>Channels</h2>
-          <span className="actions">
-            {(["slack", "email", "webhook"] as const).map((t) => (
-              <Link key={t} className="button secondary" href={`/alerts/channels/new?type=${t}`}>
-                Add {CHANNEL_TYPES[t]}
-              </Link>
-            ))}
-          </span>
+          {editable ? (
+            <span className="actions">
+              {(["slack", "email", "webhook"] as const).map((t) => (
+                <Link key={t} className="button secondary" href={`/alerts/channels/new?type=${t}`}>
+                  Add {CHANNEL_TYPES[t]}
+                </Link>
+              ))}
+            </span>
+          ) : null}
         </div>
         {d.channels.length ? (
           <div className="table-wrap">
@@ -175,20 +190,24 @@ function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
                       )}
                     </td>
                     <td>
-                      <form action={testChannelAction}>
-                        <input type="hidden" name="id" value={c._id.toHexString()} />
-                        <button type="submit" className="secondary">
-                          Test
-                        </button>
-                      </form>
+                      {editable ? (
+                        <form action={testChannelAction}>
+                          <input type="hidden" name="id" value={c._id.toHexString()} />
+                          <button type="submit" className="secondary">
+                            Test
+                          </button>
+                        </form>
+                      ) : null}
                     </td>
                     <td>
-                      <form action={deleteChannelAction}>
-                        <input type="hidden" name="id" value={c._id.toHexString()} />
-                        <button className="link-button" aria-label={`Delete ${c.name}`}>
-                          Delete
-                        </button>
-                      </form>
+                      {editable ? (
+                        <form action={deleteChannelAction}>
+                          <input type="hidden" name="id" value={c._id.toHexString()} />
+                          <button className="link-button" aria-label={`Delete ${c.name}`}>
+                            Delete
+                          </button>
+                        </form>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -208,11 +227,13 @@ function AlertsView({ d, envs }: { d: AlertsOverview; envs: string[] }) {
           <h2>
             History <span className="muted">last {d.events.length}</span>
           </h2>
-          <form action={runChecksAction}>
-            <button type="submit" className="secondary">
-              Run checks now
-            </button>
-          </form>
+          {editable ? (
+            <form action={runChecksAction}>
+              <button type="submit" className="secondary">
+                Run checks now
+              </button>
+            </form>
+          ) : null}
         </div>
         <p className="muted">
           {d.lastRunAt ? `Last check ${formatTime(d.lastRunAt)}. ` : "No check has run yet. "}

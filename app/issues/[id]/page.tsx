@@ -3,11 +3,13 @@ import { notFound } from "next/navigation";
 import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { parseFilters, RANGES, type Filters } from "@/lib/filters";
 import { errorTitle, formatBucket, formatCount, formatTime } from "@/lib/format";
+import { lastIssueChange } from "@/lib/audit";
 import { getIssue, parseIssueId } from "@/lib/issues";
+import { canEdit } from "@/lib/session";
 import { Timeline } from "@/components/Timeline";
 import { errorAnchor, sessionHref, type TimelineItem } from "@/lib/sessions";
 import type { ResolvedStack } from "@/lib/sourcemaps";
-import type { ErrorDoc, IssueStatus } from "@/lib/types";
+import type { AuditDoc, ErrorDoc, IssueStatus } from "@/lib/types";
 import { changeIssueStatus } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -37,9 +39,11 @@ export default async function IssuePage({
   const filters = parseFilters({ ...(await searchParams), env: "all" });
 
   let detail: Detail | null = null;
+  let lastChange: AuditDoc | null = null;
   let loadError: string | null = null;
+  const editable = await canEdit();
   try {
-    detail = await getIssue(id, filters);
+    [detail, lastChange] = await Promise.all([getIssue(id, filters), lastIssueChange(id.toHexString())]);
   } catch (err) {
     console.error("Failed to load issue:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -52,12 +56,32 @@ export default async function IssuePage({
       <p>
         <Link href={`/issues?range=${filters.range}`}>← All issues</Link>
       </p>
-      {detail ? <IssueDetail d={detail} filters={filters} /> : <StorageError message={loadError} />}
+      {detail ? (
+        <IssueDetail d={detail} filters={filters} editable={editable} lastChange={lastChange} />
+      ) : (
+        <StorageError message={loadError} />
+      )}
     </div>
   );
 }
 
-function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
+const CHANGE_VERBS: Record<string, string> = {
+  "issue.resolved": "Resolved",
+  "issue.ignored": "Ignored",
+  "issue.reopened": "Reopened",
+};
+
+function IssueDetail({
+  d,
+  filters,
+  editable,
+  lastChange,
+}: {
+  d: Detail;
+  filters: Filters;
+  editable: boolean;
+  lastChange: AuditDoc | null;
+}) {
   const { issue } = d;
   return (
     <>
@@ -70,19 +94,26 @@ function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
             <span>{issue.app}</span>
             <span>{issue.env}</span>
             {issue.lastRoute ? <span>{issue.lastRoute}</span> : null}
+            {lastChange ? (
+              <span>
+                {CHANGE_VERBS[lastChange.action] ?? "Changed"} by {lastChange.actor.name} · {formatTime(lastChange.at)}
+              </span>
+            ) : null}
           </div>
         </div>
-        <div className="actions">
-          {ACTIONS[issue.status].map((a) => (
-            <form key={a.status} action={changeIssueStatus}>
-              <input type="hidden" name="id" value={issue.id} />
-              <input type="hidden" name="status" value={a.status} />
-              <button type="submit" className={a.status === "open" ? undefined : "secondary"}>
-                {a.label}
-              </button>
-            </form>
-          ))}
-        </div>
+        {editable ? (
+          <div className="actions">
+            {ACTIONS[issue.status].map((a) => (
+              <form key={a.status} action={changeIssueStatus}>
+                <input type="hidden" name="id" value={issue.id} />
+                <input type="hidden" name="status" value={a.status} />
+                <button type="submit" className={a.status === "open" ? undefined : "secondary"}>
+                  {a.label}
+                </button>
+              </form>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <section className="grid" aria-label="Summary">

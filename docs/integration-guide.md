@@ -109,6 +109,8 @@ Every setting is an attribute on the script tag. The same attributes work on a p
 | `data-ignore-bots` | `true` | `false`: also monitor crawlers, headless browsers and page-speed tools |
 | `data-sessions` | `true` | `false`: no session id and no clicks ([§3.3](#33-sessions)) |
 | `data-click-text` | `true` | `false`: clicks record the element only (`button#checkout`), not its label (“Place order”) |
+| `data-trace-requests` | `true` | `false`: no `traceparent` header on the site's own `fetch`/XHR calls ([§3.5](#35-request-traces)) |
+| `data-trace-origins` | none | Comma-separated other origins that should also get the header, e.g. `https://api.example.com`. Their CORS settings must allow the `traceparent` header |
 
 **Always filtered**, so they don't fill the Issues page:
 
@@ -158,6 +160,14 @@ The script defines `window.WebMonitor`:
 Use optional chaining (`window.WebMonitor?.captureError(err)`) so the page works when the script is blocked or not loaded.
 
 **Trace link on other servers.** Any server that traces requests with W3C Trace Context can render `<meta name="traceparent" content="00-<trace id>-<span id>-01">` in the page, as `<TraceMeta />` does. Browser errors on that page then link to the trace.
+
+### 3.5 Request traces
+
+The page's own `fetch` and XHR calls (same origin, plus `data-trace-origins`) get a W3C `traceparent` header with a new trace id. A server with the kit continues that trace, so on the monitor a failed request in a session timeline or in **Before this error** links straight to the server trace behind it, including its Magento or API calls. Calls to other sites never get the header: an unknown header makes the browser ask the other site for CORS permission, which can break the call. Calls that already carry a `traceparent` are left alone. The server's own sample rate (`WEB_MONITOR_TRACE_SAMPLE_RATE`) still decides which of these requests are traced.
+
+### 3.6 Slow files
+
+Images, stylesheets, scripts and fonts that took at least 1 second or are larger than 500 KB are reported, at most 5 per page view, with their path (no query string), kind, time, size and whether they blocked rendering (Chromium only). Other sites' files report a size only if they send `Timing-Allow-Origin`. They show on the route page of **Performance** and in the **Metrics** dashboard. `data-ignore-urls` also drops matching files.
 
 ## 4. Node.js backends
 

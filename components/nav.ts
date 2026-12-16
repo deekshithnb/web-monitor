@@ -11,6 +11,7 @@ export const NAV = [
   { href: "/performance", label: "Performance", icon: "performance" },
   { href: "/requests", label: "Requests", icon: "requests" },
   { href: "/alerts", label: "Alerts", icon: "alerts" },
+  { href: "/activity", label: "Activity", icon: "activity" },
 ] as const;
 
 export type NavHref = (typeof NAV)[number]["href"];

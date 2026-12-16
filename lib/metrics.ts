@@ -1,6 +1,7 @@
 import { getStore } from "./db";
 import { matchFilters, RANGES, type Filters, type RangeKey } from "./filters";
 import { VITAL_NAMES, type VitalName } from "./insights";
+import { slowFiles } from "./performance";
 import { errorTitle } from "./format";
 
 // The Metrics page: every panel is a time series over the same buckets, so
@@ -62,6 +63,7 @@ export async function getMetrics(filters: Filters) {
     issueRows,
     browserRows,
     openIssues,
+    files,
   ] = await Promise.all([
     s.errors
       .aggregate<{ _id: { t: number; source: "browser" | "server" }; n: number }>([
@@ -171,6 +173,7 @@ export async function getMetrics(filters: Filters) {
       ])
       .toArray(),
     s.issues.countDocuments({ status: "open", ...(filters.env !== "all" ? { env: filters.env } : {}) }),
+    slowFiles(match, 6),
   ]);
 
   const callRows = callNames.length
@@ -266,5 +269,6 @@ export async function getMetrics(filters: Filters) {
       id: issueById.get(issueKey(r._id))?._id.toHexString(),
     })),
     browsers: browserRows.map((r) => ({ name: r._id ?? "Unknown", count: r.n })),
+    slowFiles: files,
   };
 }

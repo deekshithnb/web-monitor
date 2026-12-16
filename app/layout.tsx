@@ -4,6 +4,7 @@ import { SIDEBAR_COOKIE } from "@/components/nav";
 import { Sidebar } from "@/components/Sidebar";
 import { authMode } from "@/lib/auth";
 import { monitorName } from "@/lib/config";
+import { currentViewer } from "@/lib/session";
 import "./globals.css";
 
 export function generateMetadata(): Metadata {
@@ -17,11 +18,12 @@ export function generateMetadata(): Metadata {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
+  const account = authMode() === "password" ? await currentViewer() : null;
   return (
     <html lang="en">
       <body>
         <div className="app">
-          <Sidebar name={monitorName()} initialCollapsed={collapsed} showSignOut={authMode() === "password"} />
+          <Sidebar name={monitorName()} initialCollapsed={collapsed} account={account} />
           <div className="app-main">{children}</div>
         </div>
       </body>

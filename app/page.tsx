@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, Stat, StorageError, Table } from "@/components/ui";
 import { storageLimitBytes } from "@/lib/config";
@@ -30,7 +31,9 @@ export default async function OverviewPage({
   return (
     <div className="shell">
       <Header current="/" />
-      <FilterBar filters={filters} options={overview?.filterOptions ?? NO_FILTER_OPTIONS} />
+      <FilterBar filters={filters} options={overview?.filterOptions ?? NO_FILTER_OPTIONS}>
+        <AutoRefresh />
+      </FilterBar>
       {overview ? <OverviewBody o={overview} filterQuery={filterQuery} /> : <StorageError message={loadError} />}
     </div>
   );

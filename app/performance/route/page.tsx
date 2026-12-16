@@ -3,7 +3,7 @@ import { FilterBar } from "@/components/FilterBar";
 import { BarChart, FactCard, Header, StorageError, Table } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatBucket, formatCount, formatMs, formatVital } from "@/lib/format";
+import { formatBucket, formatBytes, formatCount, formatMs, formatPercent, formatVital } from "@/lib/format";
 import type { VitalName } from "@/lib/insights";
 import {
   getRoutePerformance,
@@ -108,6 +108,28 @@ function RouteBody({ data, p }: { data: RoutePerformance; p: PerformanceParams }
             />
           </div>
         ))}
+      </section>
+
+      <section className="card">
+        <h2>
+          Slow files on this route{" "}
+          <span className="muted">images, stylesheets, scripts and fonts over 1 s or 500 KB</span>
+        </h2>
+        <Table
+          empty="No slow or large files recorded on this route."
+          head={["File", "Kind", "Page views", "p75", "Size", "Blocked rendering"]}
+          numeric={[2, 3, 4, 5]}
+          rows={data.files.map((f) => [
+            <span key="n" className="truncate" title={f.name}>
+              {f.name}
+            </span>,
+            f.kind,
+            formatCount(f.count),
+            formatMs(f.p75),
+            f.bytes ? formatBytes(f.bytes) : "—",
+            f.blocking ? formatPercent(f.blocking) : "—",
+          ])}
+        />
       </section>
 
       <section className="card">

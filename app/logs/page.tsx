@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
@@ -77,6 +78,7 @@ export default async function LogsPage({
           <span className="muted">Search</span>
           <input type="search" name="q" defaultValue={p.q} placeholder="Text in the message" />
         </label>
+        <AutoRefresh />
       </FilterBar>
 
       {data ? <LogSection data={data} p={p} /> : <StorageError message={loadError} />}

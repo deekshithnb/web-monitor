@@ -112,13 +112,15 @@ const recorded = () => {
 };
 
 // Continues the caller's trace when the request carries a W3C traceparent
-// header (another traced service, or a load balancer that adds one).
+// header (the browser script, another traced service, or a load balancer).
+// The sample rate still applies, since browsers mark every request sampled.
 function startContext(header) {
+  const sampled = () => Math.random() < (state.config?.traceSampleRate ?? 1);
   const m = TRACEPARENT.exec(typeof header === "string" ? header.trim() : "");
   if (m && !/^0+$/.test(m[1])) {
-    return { traceId: m[1], parentSpanId: m[2], sampled: (parseInt(m[3], 16) & 1) === 1 };
+    return { traceId: m[1], parentSpanId: m[2], sampled: (parseInt(m[3], 16) & 1) === 1 && sampled() };
   }
-  return { traceId: newId(16), sampled: Math.random() < (state.config?.traceSampleRate ?? 1) };
+  return { traceId: newId(16), sampled: sampled() };
 }
 
 function pickAttributes(attrs) {

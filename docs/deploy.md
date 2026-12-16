@@ -8,7 +8,8 @@ Every copy needs the same three settings; the rest are optional. Generate the tw
 | --- | --- | --- |
 | `MONGODB_URI` | Yes | MongoDB 7.0+ connection string |
 | `INGEST_KEY` | Yes (production) | Secret your site sends with every report. Without it, ingest answers `503` |
-| `DASHBOARD_PASSWORD` | Yes (production) | Dashboard password. Without it, the dashboard answers `503` |
+| `DASHBOARD_PASSWORD` | Yes (production) | Admin password (resolve issues, change alerts). Without it, the dashboard answers `503` |
+| `DASHBOARD_VIEWER_PASSWORD` | No | Read-only password: viewers see everything but cannot resolve issues or change alerts. Changing either password signs everyone out |
 | `MONGODB_DB` | No (`web_monitor`) | Database name; use one per environment if they share a cluster |
 | `MONITOR_NAME` | No (`Web Monitor`) | Name in the dashboard header, browser tab and sign-in page |
 | `RETENTION_DAYS` | No (`14`) | Days to keep events, errors, traces and logs. Issues are kept |

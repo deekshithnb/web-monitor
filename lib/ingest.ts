@@ -36,6 +36,8 @@ function obj(v: unknown) {
   // Empty objects would only take up space.
   return Object.keys(scrubbed).length ? scrubbed : undefined;
 }
+const RESOURCE_KINDS = new Set(["image", "css", "script", "font", "media", "other"]);
+
 const route = (v: unknown) => (v ? scrubText(stripQuery(v), 500) : undefined);
 
 function toDate(v: unknown) {
@@ -116,6 +118,21 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
     case "longtask":
       batch.events.push({ ...ctx, type: "longtask", durationMs: num(data.duration), data: obj({ startTime: data.startTime }) });
       return;
+    case "resource": {
+      // A slow or large image, stylesheet, script or font (never a query string).
+      const kind = typeof data.kind === "string" && RESOURCE_KINDS.has(data.kind) ? data.kind : undefined;
+      const name = route(data.target);
+      if (!kind || !name) return;
+      batch.events.push({
+        ...ctx,
+        type: "resource",
+        name: name.slice(0, 300),
+        durationMs: num(data.duration),
+        value: num(data.bytes),
+        data: obj({ kind, cached: data.cached === true ? true : undefined, blocking: data.blocking === true ? true : undefined }),
+      });
+      return;
+    }
     case "network": {
       const status = num(data.status);
       const failed = Boolean(data.error) || (status !== undefined && status >= 400);
@@ -126,6 +143,8 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
         status,
         durationMs: num(data.duration),
         ok: !failed,
+        // The trace the script started for this request (same-origin calls).
+        traceId: id(data.traceId, TRACE_ID),
         data: obj({ error: data.error }),
       });
       return;

@@ -209,6 +209,7 @@ type EventLike = {
   value?: number;
   status?: number;
   durationMs?: number;
+  traceId?: string;
   data?: Record<string, unknown>;
 };
 
@@ -234,6 +235,7 @@ function eventItem(e: EventLike, key: string): TimelineItem {
         ...base,
         kind: "request",
         title: `Request failed: ${e.name ?? "unknown"}`,
+        traceId: e.traceId,
         detail: [e.status ? `status ${e.status}` : (e.data?.error as string | undefined), e.durationMs ? `${Math.round(e.durationMs)} ms` : undefined]
           .filter(Boolean)
           .join(" · "),

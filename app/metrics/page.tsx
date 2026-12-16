@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { AutoRefresh } from "@/components/charts/AutoRefresh";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { BarGauge, Panel, StatPanel, VitalGauge } from "@/components/charts/panels";
 import { TimeSeries, type Tone } from "@/components/charts/TimeSeries";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { filterParams, firstParam, parseFilters, type Filters } from "@/lib/filters";
-import { formatCount } from "@/lib/format";
+import { formatBytes, formatCount } from "@/lib/format";
 import { THRESHOLDS, VITAL_NAMES, type VitalName } from "@/lib/insights";
 import { getMetrics, type Metrics, type Series } from "@/lib/metrics";
 
@@ -216,6 +216,17 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
       </Panel>
       <Panel span={4} title="Errors by browser">
         <BarGauge rows={d.browsers.map((b) => ({ label: b.name, value: b.count }))} empty="No browser errors in this range." />
+      </Panel>
+      <Panel span={12} title="Slowest files (p75)" info="Images, stylesheets, scripts and fonts that took over 1 s or were over 500 KB">
+        <BarGauge
+          rows={d.slowFiles.map((f) => ({
+            label: `${f.name} · ${f.kind}${f.bytes ? ` · ${formatBytes(f.bytes)}` : ""} · ${formatCount(f.count)} page views`,
+            value: Math.round(f.p75 ?? 0),
+          }))}
+          unit="ms"
+          empty="No slow or large files in this range."
+          tone="warn"
+        />
       </Panel>
     </div>
   );

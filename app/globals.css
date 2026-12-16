@@ -288,6 +288,11 @@ details pre {
   gap: 10px;
 }
 
+.login-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
 .form-error {
   color: var(--poor);
   margin: 0;
@@ -895,10 +900,18 @@ button.link-button {
   border-left-color: var(--poor);
 }
 
-.form {
+.form,
+.form-fieldset {
   display: grid;
   gap: 14px;
   max-width: 640px;
+}
+
+.form-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
 }
 
 .field {
@@ -1501,6 +1514,32 @@ a.panel-stat:hover {
   padding-top: 8px;
 }
 
+.side-account,
+.side-account:hover {
+  cursor: default;
+  background: none;
+  color: var(--text);
+}
+
+.side-account .side-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -1px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .side-item {
   position: relative;
   display: flex;
@@ -1524,7 +1563,14 @@ a.panel-stat:hover {
   flex: none;
 }
 
-.side-item:hover {
+/* Beats the global submit-button style for Sign out. */
+.sidebar .side-item[type="submit"] {
+  background: none;
+  border: 0;
+  color: var(--muted);
+}
+
+.sidebar .side-item:hover {
   background: var(--code-bg);
   color: var(--text);
 }
@@ -1637,5 +1683,28 @@ a.panel-stat:hover {
 @media (prefers-reduced-motion: reduce) {
   .sidebar {
     transition: none;
+  }
+}
+
+/* Activity */
+
+.tabs.tabs-inline {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.activity-detail {
+  overflow-wrap: anywhere;
+}
+
+.show-narrow {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .show-narrow {
+    display: block;
   }
 }

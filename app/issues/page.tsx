@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
@@ -78,6 +79,7 @@ export default async function IssuesPage({
           <span className="muted">Search</span>
           <input type="search" name="q" defaultValue={p.q} placeholder="Error message" />
         </label>
+        <AutoRefresh />
       </FilterBar>
 
       {data ? <IssueTable data={data} p={p} /> : <StorageError message={loadError} />}

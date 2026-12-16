@@ -94,6 +94,51 @@ async function vitalTrend(match: object, filters: Filters, vital: VitalName) {
   );
 }
 
+export type SlowFile = {
+  name: string;
+  kind: string;
+  /** Page views on which the file was slow or large. */
+  count: number;
+  p75: number | null;
+  /** Largest size seen; 0 when the file's server does not share sizes. */
+  bytes: number;
+  /** Share of those loads that blocked rendering (Chromium only). */
+  blocking: number;
+};
+
+/** Images, stylesheets, scripts and fonts the browser script reported as slow or large, slowest first. */
+export async function slowFiles(match: object, limit: number): Promise<SlowFile[]> {
+  const s = await getStore();
+  const rows = await s.events
+    .aggregate<{ _id: string; kind: string; count: number; p75: number[]; bytes: number | null; blocking: number }>([
+      { $match: { ...match, type: "resource" } },
+      {
+        $group: {
+          _id: "$name",
+          kind: { $first: "$data.kind" },
+          count: { $sum: 1 },
+          p75: p75Of("$durationMs"),
+          bytes: { $max: "$value" },
+          blocking: { $sum: { $cond: [{ $eq: ["$data.blocking", true] }, 1, 0] } },
+        },
+      },
+      { $sort: { count: -1 } },
+      { $limit: 200 },
+    ])
+    .toArray();
+  return rows
+    .map((r) => ({
+      name: r._id,
+      kind: r.kind ?? "other",
+      count: r.count,
+      p75: firstValue(r.p75),
+      bytes: r.bytes ?? 0,
+      blocking: r.count ? r.blocking / r.count : 0,
+    }))
+    .sort((a, b) => (b.p75 ?? 0) - (a.p75 ?? 0))
+    .slice(0, limit);
+}
+
 export type RouteRow = {
   route: string;
   views: number;
@@ -158,7 +203,7 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
     ...matchFilters(p.filters),
     ...(p.route === "/" ? { $or: [{ route: "/" }, { route: { $exists: false } }] } : { route: p.route }),
   };
-  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows] = await Promise.all([
+  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows, files] = await Promise.all([
     vitalSummaries(match),
     vitalTrend(match, p.filters, p.vital),
     s.events.countDocuments({ ...match, type: "pageview" }),
@@ -211,10 +256,12 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
         { $limit: 50 },
       ])
       .toArray(),
+    slowFiles(match, 10),
   ]);
 
   return {
     route: p.route,
+    files,
     summary,
     trend,
     views,

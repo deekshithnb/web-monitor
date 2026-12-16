@@ -11,9 +11,9 @@ import {
 // added before v2). Every setting is a data-* attribute on the script tag,
 // so the same tag works on a plain HTML site and through next/script.
 
-export const VERSION = "2.1.0";
+export const VERSION = "2.2.0";
 
-type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "click";
+type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "click" | "resource";
 
 type TelemetryEvent = {
   type: EventType;
@@ -95,6 +95,20 @@ const config = {
   sessions: flag(attr("sessions"), true),
   // "false": clicks record the element only, not its label.
   clickText: flag(attr("clickText"), true),
+  // "false": no traceparent header on the site's own requests.
+  traceRequests: flag(attr("traceRequests"), true),
+  // Other origins that accept a traceparent header (their CORS settings must
+  // allow it), e.g. "https://api.example.com".
+  traceOrigins: (attr("traceOrigins") ?? "")
+    .split(",")
+    .map((o) => {
+      try {
+        return new URL(o.trim()).origin;
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean),
 };
 
 const sampledErrors = Math.random() < config.errorSampleRate;
@@ -163,6 +177,27 @@ const currentTraceId = () => {
   return pageTraceId;
 };
 
+// Requests the page makes later get their own trace: a traceparent header
+// on the site's own fetch and XHR calls, so a server with the kit continues
+// it and a failed request opens the server trace behind it. Only same-origin
+// requests and data-trace-origins get the header; on other sites an unknown
+// header makes the browser ask for CORS permission and can break the call.
+const randomHex = (bytes: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+function newTraceparent(target: string) {
+  if (!config.traceRequests || typeof crypto?.getRandomValues !== "function") return undefined;
+  let origin: string;
+  try {
+    origin = new URL(target, location.href).origin;
+  } catch {
+    return undefined;
+  }
+  if (origin !== location.origin && !config.traceOrigins.includes(origin)) return undefined;
+  const traceId = randomHex(16);
+  return { traceId, header: `00-${traceId}-${randomHex(8)}-01` };
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 
@@ -182,6 +217,21 @@ const toTarget = (input: RequestInfo | URL): string => {
   if (input instanceof URL) return input.href;
   return input.url;
 };
+
+/** fetch arguments with a traceparent header added, unless the call already has one. */
+function withTraceHeader(args: Parameters<typeof fetch>, target: string) {
+  const trace = newTraceparent(target);
+  if (!trace) return undefined;
+  const [input, init] = args;
+  try {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (headers.has("traceparent")) return undefined;
+    headers.set("traceparent", trace.header);
+    return { args: [input, { ...init, headers }] as Parameters<typeof fetch>, traceId: trace.traceId };
+  } catch {
+    return undefined;
+  }
+}
 
 // Query strings can carry tokens, emails or order ids: never send them.
 const withoutQuery = (url: string) => url.split(/[?#]/)[0];
@@ -455,6 +505,69 @@ function recordClick(e: MouseEvent) {
 }
 
 // ---------------------------------------------------------------------------
+// Slow files
+
+const SLOW_RESOURCE_MS = 1000;
+const LARGE_RESOURCE_BYTES = 500 * 1024;
+const MAX_RESOURCES_PER_PAGE = 5;
+let resourcesThisPage = 0;
+
+// By initiator when the content type and file name say nothing. "link"
+// stays "other": React and frameworks preload images and fonts with <link>.
+const RESOURCE_KINDS: Record<string, string> = {
+  img: "image",
+  image: "image",
+  css: "css",
+  script: "script",
+  video: "media",
+  audio: "media",
+  link: "other",
+};
+
+function resourceKind(entry: PerformanceResourceTiming) {
+  const type = (entry as PerformanceResourceTiming & { contentType?: string }).contentType ?? "";
+  if (type.startsWith("image/")) return "image";
+  if (type.startsWith("font/") || type.includes("font")) return "font";
+  if (type === "text/css") return "css";
+  if (type.includes("javascript")) return "script";
+  if (type.startsWith("video/") || type.startsWith("audio/")) return "media";
+  const path = entry.name.split(/[?#]/)[0].toLowerCase();
+  if (/\.(woff2?|ttf|otf|eot)$/.test(path)) return "font";
+  if (/\.(png|jpe?g|gif|webp|avif|svg|ico)$/.test(path)) return "image";
+  if (/\.css$/.test(path)) return "css";
+  if (/\.m?js$/.test(path)) return "script";
+  return RESOURCE_KINDS[entry.initiatorType];
+}
+
+function recordResource(entry: PerformanceResourceTiming) {
+  if (resourcesThisPage >= MAX_RESOURCES_PER_PAGE || isOwnRequest(entry.name) || entry.name === scriptEl?.src) return;
+  const kind = resourceKind(entry);
+  if (!kind) return;
+  // Sizes are 0 for other sites' files unless they send Timing-Allow-Origin.
+  const bytes = entry.encodedBodySize || entry.transferSize || 0;
+  if (entry.duration < SLOW_RESOURCE_MS && bytes < LARGE_RESOURCE_BYTES) return;
+  let target: string;
+  try {
+    const url = new URL(entry.name);
+    target = url.origin === location.origin ? url.pathname : `${url.host}${url.pathname}`;
+  } catch {
+    return;
+  }
+  if (config.ignoreUrls.length && matchesAny(target, config.ignoreUrls)) return;
+  resourcesThisPage++;
+  const blocking = (entry as PerformanceResourceTiming & { renderBlockingStatus?: string }).renderBlockingStatus;
+  enqueue("resource", {
+    target: target.slice(0, 300),
+    kind,
+    duration: Math.round(entry.duration),
+    bytes: bytes || undefined,
+    // Served from the browser cache: transferred nothing but has a body.
+    cached: entry.transferSize === 0 && entry.decodedBodySize > 0 ? true : undefined,
+    blocking: blocking === "blocking" ? true : undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Collection
 
 const init = () => {
@@ -482,6 +595,16 @@ const init = () => {
     }).observe({ type: "longtask", buffered: true });
   }
 
+  // 3b. Slow files: images, stylesheets, scripts and fonts that took at
+  // least SLOW_RESOURCE_MS or are bigger than LARGE_RESOURCE_BYTES, at most
+  // MAX_RESOURCES_PER_PAGE per page view. fetch and XHR calls are recorded
+  // as requests (step 4) instead.
+  if ("PerformanceObserver" in window && PerformanceObserver.supportedEntryTypes?.includes("resource")) {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as PerformanceResourceTiming[]) recordResource(entry);
+    }).observe({ type: "resource", buffered: true });
+  }
+
   // 3. Uncaught errors, rejections and console.error
   window.addEventListener("error", (e) => {
     // Failed <img>/<script> loads also fire "error", without a message.
@@ -504,10 +627,18 @@ const init = () => {
   }
 
   // 4. fetch and XHR timing. Requests the page cancelled are not failures.
-  const recordRequest = (fullTarget: string, start: number, result: { status?: number; error?: string }) => {
+  const ignoredRequest = (fullTarget: string) => {
     const target = withoutQuery(fullTarget);
-    if (DEV_TOOLING_URL.test(target) || (config.ignoreUrls.length && matchesAny(target, config.ignoreUrls))) return;
-    enqueue("network", { target, ...result, duration: Math.round(performance.now() - start) });
+    return DEV_TOOLING_URL.test(target) || (config.ignoreUrls.length > 0 && matchesAny(target, config.ignoreUrls));
+  };
+  const recordRequest = (
+    fullTarget: string,
+    start: number,
+    result: { status?: number; error?: string },
+    traceId?: string,
+  ) => {
+    if (ignoredRequest(fullTarget)) return;
+    enqueue("network", { target: withoutQuery(fullTarget), ...result, duration: Math.round(performance.now() - start), traceId });
   };
 
   if (config.captureNetwork) {
@@ -518,20 +649,27 @@ const init = () => {
         fullTarget = toTarget(args[0]);
       } catch {}
       const track = !isOwnRequest(fullTarget);
+      const traced = track && !ignoredRequest(fullTarget) ? withTraceHeader(args, fullTarget) : undefined;
       try {
-        const res = await origFetch(...args);
-        if (track) recordRequest(fullTarget, start, { status: res.status });
+        const res = await origFetch(...(traced?.args ?? args));
+        if (track) recordRequest(fullTarget, start, { status: res.status }, traced?.traceId);
         return res;
       } catch (err) {
         const aborted = err instanceof DOMException && err.name === "AbortError";
-        if (track && !aborted) recordRequest(fullTarget, start, { error: String(err) });
+        if (track && !aborted) recordRequest(fullTarget, start, { error: String(err) }, traced?.traceId);
         throw err;
       }
     };
 
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
+    const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
     const xhrTargets = new WeakMap<XMLHttpRequest, string>();
+    const xhrHasTrace = new WeakSet<XMLHttpRequest>();
+    XMLHttpRequest.prototype.setRequestHeader = function (this: XMLHttpRequest, name: string, value: string) {
+      if (name.toLowerCase() === "traceparent") xhrHasTrace.add(this);
+      return origSetHeader.call(this, name, value);
+    };
     XMLHttpRequest.prototype.open = function (
       this: XMLHttpRequest,
       method: string,
@@ -539,17 +677,24 @@ const init = () => {
       ...rest: unknown[]
     ) {
       xhrTargets.set(this, String(url));
+      xhrHasTrace.delete(this);
       return (origOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
     } as typeof XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body) {
       const fullTarget = xhrTargets.get(this) || "";
       if (!isOwnRequest(fullTarget)) {
         const start = performance.now();
+        const trace = xhrHasTrace.has(this) || ignoredRequest(fullTarget) ? undefined : newTraceparent(fullTarget);
+        if (trace) {
+          try {
+            origSetHeader.call(this, "traceparent", trace.header);
+          } catch {}
+        }
         let aborted = false;
         this.addEventListener("abort", () => (aborted = true));
         this.addEventListener("loadend", () => {
           if (aborted) return;
-          recordRequest(fullTarget, start, this.status ? { status: this.status } : { error: "XHR failed" });
+          recordRequest(fullTarget, start, this.status ? { status: this.status } : { error: "XHR failed" }, trace?.traceId);
         });
       }
       return origSend.call(this, body);
@@ -564,6 +709,9 @@ const init = () => {
   const trackPageview = () => {
     const current = location.pathname + location.search;
     if (current === lastUrl) return;
+    // A client-side route change starts a new page; the first page view
+    // keeps what the buffered observer already counted.
+    if (lastUrl) resourcesThisPage = 0;
     lastUrl = current;
     pushBreadcrumb(`navigate: ${location.pathname}`);
     enqueue("pageview", { referrer: document.referrer || null, ...BROWSER_INFO });

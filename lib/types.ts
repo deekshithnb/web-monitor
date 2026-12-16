@@ -17,12 +17,13 @@ type Base = {
   traceId?: string;
 };
 
-export type EventType = "vital" | "pageview" | "longtask" | "network" | "click";
+export type EventType = "vital" | "pageview" | "longtask" | "network" | "click" | "resource";
 
 export type EventDoc = Base & {
   type: EventType;
-  /** Vital name (LCP, CLS, …), network target, or the clicked element ("button#checkout"). */
+  /** Vital name (LCP, CLS, …), network target, slow file path, or the clicked element ("button#checkout"). */
   name?: string;
+  /** Vital value; for a slow file, its size in bytes. */
   value?: number;
   rating?: string;
   status?: number;
@@ -159,6 +160,17 @@ export type AlertEventDoc = {
   path?: string;
   firedAt: Date;
   deliveries: AlertDelivery[];
+};
+
+/** Who changed what in the dashboard (docs/toolkit: activity log). */
+export type AuditDoc = {
+  at: Date;
+  actor: { name: string; role: "admin" | "viewer" };
+  /** e.g. "issue.resolved", "rule.updated", "channel.deleted", "session.signed_in". */
+  action: string;
+  target?: { type: "issue" | "rule" | "channel"; id?: string; label?: string };
+  /** A short summary of the change, e.g. "LCP p75 over 4 s → LCP p75 over 3 s". */
+  detail?: string;
 };
 
 /** Run lock and last run ("run"), and last alert per rule and subject ("<ruleId>:<key>"). */

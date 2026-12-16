@@ -117,10 +117,12 @@ export function BarGauge({
   rows,
   empty,
   tone = "1",
+  unit = "count",
 }: {
   rows: { label: string; value: number; href?: string }[];
   empty: string;
   tone?: string;
+  unit?: Unit;
 }) {
   if (!rows.length) return <p className="empty">{empty}</p>;
   const max = Math.max(1, ...rows.map((r) => r.value));
@@ -138,7 +140,7 @@ export function BarGauge({
                 {r.label}
               </span>
             )}
-            <strong className="num">{r.value.toLocaleString("en-US")}</strong>
+            <strong className="num">{unit === "count" ? r.value.toLocaleString("en-US") : formatValue(unit, r.value)}</strong>
           </div>
           <div className={`bar-gauge-track tone-${tone}`}>
             <span style={{ width: `${(r.value / max) * 100}%` }} />

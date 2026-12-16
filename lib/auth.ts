@@ -1,12 +1,17 @@
-// Dashboard login: one password (DASHBOARD_PASSWORD) and a signed session
-// cookie. Uses Web Crypto so the same code runs in proxy.ts and server actions.
-// The signing key is derived from the password, so changing the password
-// signs everyone out.
+// Dashboard login: DASHBOARD_PASSWORD signs in as an admin, the optional
+// DASHBOARD_VIEWER_PASSWORD as a read-only viewer. The signed session cookie
+// holds the role and the name typed at sign-in (for the activity log). Uses
+// Web Crypto so the same code runs in proxy.ts and server actions. The
+// signing key is derived from the passwords, so changing one signs everyone
+// out.
 
 export const SESSION_COOKIE = "wm_session";
 export const SESSION_MAX_AGE_S = 7 * 86400;
 
 const encoder = new TextEncoder();
+
+export type Role = "admin" | "viewer";
+export type Viewer = { role: Role; name: string };
 
 /** `open`: no password outside production (local development). */
 export function authMode(): "open" | "password" | "misconfigured" {
@@ -17,7 +22,9 @@ export function authMode(): "open" | "password" | "misconfigured" {
 function signingKey() {
   return crypto.subtle.importKey(
     "raw",
-    encoder.encode(`web-monitor-session:${process.env.DASHBOARD_PASSWORD ?? ""}`),
+    encoder.encode(
+      `web-monitor-session:${process.env.DASHBOARD_PASSWORD ?? ""}:${process.env.DASHBOARD_VIEWER_PASSWORD ?? ""}`,
+    ),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],
@@ -26,22 +33,28 @@ function signingKey() {
 
 const toHex = (buf: ArrayBuffer) => Buffer.from(buf).toString("hex");
 
-export async function createSessionToken() {
-  const expires = String(Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_S);
-  const signature = await crypto.subtle.sign("HMAC", await signingKey(), encoder.encode(expires));
-  return `${expires}.${toHex(signature)}`;
+// Token: base64url(JSON {e: expiry in seconds, r: role, n: name}) "." hex HMAC.
+export async function createSessionToken(viewer: Viewer) {
+  const payload = Buffer.from(
+    JSON.stringify({ e: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_S, r: viewer.role, n: viewer.name }),
+  ).toString("base64url");
+  const signature = await crypto.subtle.sign("HMAC", await signingKey(), encoder.encode(payload));
+  return `${payload}.${toHex(signature)}`;
 }
 
-export async function verifySessionToken(token: string | undefined) {
-  const [expires, signature] = token?.split(".") ?? [];
-  if (!expires || !signature || !/^[0-9a-f]{64}$/.test(signature)) return false;
-  if (Number(expires) < Date.now() / 1000) return false;
-  return crypto.subtle.verify(
-    "HMAC",
-    await signingKey(),
-    Buffer.from(signature, "hex"),
-    encoder.encode(expires),
-  );
+/** The signed-in viewer, or null for a missing, expired or forged token. */
+export async function verifySessionToken(token: string | undefined): Promise<Viewer | null> {
+  const [payload, signature] = token?.split(".") ?? [];
+  if (!payload || !signature || !/^[0-9a-f]{64}$/.test(signature)) return null;
+  const valid = await crypto.subtle.verify("HMAC", await signingKey(), Buffer.from(signature, "hex"), encoder.encode(payload));
+  if (!valid) return null;
+  try {
+    const { e, r, n } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (typeof e !== "number" || e < Date.now() / 1000 || (r !== "admin" && r !== "viewer")) return null;
+    return { role: r, name: typeof n === "string" ? n : "" };
+  } catch {
+    return null;
+  }
 }
 
 /** Only same-site paths, so the login form cannot redirect elsewhere. */

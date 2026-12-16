@@ -13,7 +13,21 @@
  * requests, for busy sites.
  */
 
-import { context, SpanKind, SpanStatusCode, trace, type Attributes, type HrTime } from "@opentelemetry/api";
+import {
+  context,
+  isSpanContextValid,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  TraceFlags,
+  type Attributes,
+  type Context,
+  type HrTime,
+  type TextMapGetter,
+  type TextMapPropagator,
+  type TextMapSetter,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   BatchSpanProcessor,
@@ -47,10 +61,10 @@ export function startTracing(): boolean {
   globalStore.__webMonitorTracing = true;
 
   const rate = Number(process.env.WEB_MONITOR_TRACE_SAMPLE_RATE ?? 1);
+  const ratio = new TraceIdRatioBasedSampler(Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1);
   const provider = new TracerProvider({
-    sampler: new ParentBasedSampler({
-      root: new TraceIdRatioBasedSampler(Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1),
-    }),
+    // Requests the browser started arrive "sampled"; the rate here still decides.
+    sampler: new ParentBasedSampler({ root: ratio, remoteParentSampled: ratio }),
     spanProcessors: [
       new BatchSpanProcessor({
         exporter: new WebMonitorSpanExporter(config),
@@ -64,7 +78,34 @@ export function startTracing(): boolean {
   // started inside a request (or inside traceUpstream) become its children.
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   trace.setGlobalTracerProvider(provider);
+  // Continues the trace in an incoming traceparent header, which the browser
+  // script adds to the site's own fetch and XHR calls.
+  propagation.setGlobalPropagator(new TraceparentPropagator());
   return true;
+}
+
+const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+
+/** W3C trace context (traceparent only), without depending on @opentelemetry/core. */
+export class TraceparentPropagator implements TextMapPropagator {
+  inject(ctx: Context, carrier: unknown, setter: TextMapSetter) {
+    const span = trace.getSpanContext(ctx);
+    if (!span || !isSpanContextValid(span)) return;
+    const flags = (span.traceFlags & TraceFlags.SAMPLED).toString(16).padStart(2, "0");
+    setter.set(carrier, "traceparent", `00-${span.traceId}-${span.spanId}-${flags}`);
+  }
+
+  extract(ctx: Context, carrier: unknown, getter: TextMapGetter) {
+    const raw = getter.get(carrier, "traceparent");
+    const match = TRACEPARENT.exec((Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "");
+    if (!match) return ctx;
+    const spanContext = { traceId: match[1], spanId: match[2], traceFlags: parseInt(match[3], 16) & 1, isRemote: true };
+    return isSpanContextValid(spanContext) ? trace.setSpanContext(ctx, spanContext) : ctx;
+  }
+
+  fields() {
+    return ["traceparent"];
+  }
 }
 
 export class WebMonitorSpanExporter implements SpanExporter {

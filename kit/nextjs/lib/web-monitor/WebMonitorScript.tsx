@@ -21,11 +21,25 @@ type Props = {
   sessions?: boolean;
   /** false: clicks record the element only, not its label. */
   clickText?: boolean;
+  /** false: no traceparent header on the site's own fetch/XHR calls. */
+  traceRequests?: boolean;
+  /** Other origins that accept a traceparent header (their CORS must allow it), e.g. ["https://api.example.com"]. */
+  traceOrigins?: string[];
   /** For sites whose CSP uses nonces. */
   nonce?: string;
 };
 
-export function WebMonitorScript({ consent, sampleRate, ignoreErrors, ignoreUrls, sessions, clickText, nonce }: Props) {
+export function WebMonitorScript({
+  consent,
+  sampleRate,
+  ignoreErrors,
+  ignoreUrls,
+  sessions,
+  clickText,
+  traceRequests,
+  traceOrigins,
+  nonce,
+}: Props) {
   const appId = process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID;
   if (!appId) return null;
   return (
@@ -44,6 +58,8 @@ export function WebMonitorScript({ consent, sampleRate, ignoreErrors, ignoreUrls
       data-ignore-urls={ignoreUrls}
       data-sessions={sessions === false ? "false" : undefined}
       data-click-text={clickText === false ? "false" : undefined}
+      data-trace-requests={traceRequests === false ? "false" : undefined}
+      data-trace-origins={traceOrigins?.length ? traceOrigins.join(",") : undefined}
     />
   );
 }

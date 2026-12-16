@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { logout } from "@/app/login/actions";
+import type { Viewer } from "@/lib/auth";
 import { NAV, SIDEBAR_COOKIE } from "./nav";
 
 // Left navigation. Expanded it shows icons with labels; collapsed it is an
@@ -25,6 +26,12 @@ const ICONS: Record<string, React.ReactNode> = {
   performance: <path d="M4 18a9 9 0 1 1 16 0M12 14l4-4" />,
   requests: <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />,
   alerts: <path d="M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8M10 21a2 2 0 0 0 4 0" />,
+  activity: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
   toggle: <path d="M3 4h18v16H3zM9 4v16M15 10l-2 2 2 2" />,
   signOut: <path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9" />,
 };
@@ -39,7 +46,16 @@ function Icon({ name }: { name: string }) {
 
 const isNarrow = () => window.matchMedia("(max-width: 759px)").matches;
 
-export function Sidebar({ name, initialCollapsed, showSignOut }: { name: string; initialCollapsed: boolean; showSignOut: boolean }) {
+export function Sidebar({
+  name,
+  initialCollapsed,
+  account,
+}: {
+  name: string;
+  initialCollapsed: boolean;
+  /** The signed-in person; null without a dashboard password. */
+  account: Viewer | null;
+}) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -85,8 +101,19 @@ export function Sidebar({ name, initialCollapsed, showSignOut }: { name: string;
             </Link>
           ))}
         </nav>
-        {showSignOut ? (
+        {account ? (
           <form action={logout} className="side-bottom">
+            <div className="side-item side-account">
+              <span className="side-avatar" aria-hidden="true">
+                {account.name.slice(0, 1).toUpperCase() || "?"}
+              </span>
+              <span className="side-label">
+                {account.name} <span className="muted">· {account.role === "admin" ? "Admin" : "Viewer"}</span>
+              </span>
+              <span className="side-tip" aria-hidden="true">
+                {account.name} · {account.role === "admin" ? "Admin" : "Viewer"}
+              </span>
+            </div>
             <button type="submit" className="side-item">
               <Icon name="signOut" />
               <span className="side-label">Sign out</span>

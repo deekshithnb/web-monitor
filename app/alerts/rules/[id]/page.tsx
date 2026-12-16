@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
 import { Header } from "@/components/ui";
 import { DEFAULT_PARAMS, KIND_LIST, KINDS, newRule } from "@/lib/alerts/rules";
 import { CHANNEL_TYPES, getRule, listChannels, parseId } from "@/lib/alerts/store";
 import { listFilterOptions } from "@/lib/db";
 import { firstParam } from "@/lib/filters";
+import { canEdit } from "@/lib/session";
 import { THRESHOLDS, VITAL_NAMES } from "@/lib/insights";
 import type { AlertKind, AlertRuleDoc } from "@/lib/types";
 import { saveRuleAction } from "../../actions";
@@ -23,6 +24,8 @@ export default async function RulePage({
   const { id } = await params;
   const sp = await searchParams;
   const isNew = id === "new";
+  const editable = await canEdit();
+  if (isNew && !editable) redirect("/alerts");
   const objectId = isNew ? null : parseId(id);
   if (!isNew && !objectId) notFound();
 
@@ -45,6 +48,7 @@ export default async function RulePage({
       <Notice error={firstParam(sp.error)} />
       {kind ? (
         <RuleForm
+          readOnly={!editable}
           id={objectId?.toHexString()}
           rule={existing ?? newRule(kind, { channelIds: channels.map((c) => c._id) })}
           channels={channels.map((c) => ({ id: c._id.toHexString(), label: `${c.name} (${CHANNEL_TYPES[c.type]})` }))}
@@ -104,11 +108,13 @@ function RuleForm({
   rule,
   channels,
   envs,
+  readOnly,
 }: {
   id?: string;
   rule: AlertRuleDoc;
   channels: { id: string; label: string }[];
   envs: string[];
+  readOnly: boolean;
 }) {
   const p = { ...DEFAULT_PARAMS[rule.kind], ...rule.params };
   const selected = new Set(rule.channelIds.map((c) => c.toHexString()));
@@ -121,133 +127,139 @@ function RuleForm({
       </h2>
       <p className="muted">{KINDS[rule.kind].description}</p>
       <form action={saveRuleAction} className="form">
-        {id ? <input type="hidden" name="id" value={id} /> : null}
-        <input type="hidden" name="kind" value={rule.kind} />
-        <label className="field">
-          <span>Name</span>
-          <input name="name" defaultValue={rule.name} maxLength={100} required />
-        </label>
-
-        <div className="field-row">
+        <fieldset className="form-fieldset" disabled={readOnly}>
+          {id ? <input type="hidden" name="id" value={id} /> : null}
+          <input type="hidden" name="kind" value={rule.kind} />
           <label className="field">
-            <span>Environment</span>
-            <select name="env" defaultValue={rule.env}>
-              <option value="all">All</option>
-              {envOptions.map((e) => (
-                <option key={e} value={e}>
-                  {e}
-                </option>
-              ))}
-            </select>
+            <span>Name</span>
+            <input name="name" defaultValue={rule.name} maxLength={100} required />
           </label>
-          {rule.kind === "new_issue" || rule.kind === "reopened_issue" || rule.kind === "error_spike" ? (
+
+          <div className="field-row">
             <label className="field">
-              <span>Errors from</span>
-              <select name="source" defaultValue={rule.source}>
-                <option value="all">Browser and server</option>
-                <option value="browser">Browser</option>
-                <option value="server">Server</option>
+              <span>Environment</span>
+              <select name="env" defaultValue={rule.env}>
+                <option value="all">All</option>
+                {envOptions.map((e) => (
+                  <option key={e} value={e}>
+                    {e}
+                  </option>
+                ))}
               </select>
             </label>
-          ) : null}
-        </div>
-
-        {rule.kind === "error_spike" ? (
-          <div className="field-row">
-            <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} />
-            <NumberField name="minCount" label="At least this many errors" value={p.minCount} />
-            <NumberField name="factor" label="Times the usual rate" value={p.factor} hint="Usual = the hour before the window" />
-          </div>
-        ) : null}
-
-        {rule.kind === "vital_regression" ? (
-          <>
-            <div className="field-row">
+            {rule.kind === "new_issue" || rule.kind === "reopened_issue" || rule.kind === "error_spike" ? (
               <label className="field">
-                <span>Web vital</span>
-                <select name="vital" defaultValue={vital}>
-                  {VITAL_NAMES.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
+                <span>Errors from</span>
+                <select name="source" defaultValue={rule.source}>
+                  <option value="all">Browser and server</option>
+                  <option value="browser">Browser</option>
+                  <option value="server">Server</option>
                 </select>
               </label>
-              <NumberField
-                name="threshold"
-                label="Alert when p75 is over"
-                value={vital === "CLS" ? p.threshold : (p.threshold ?? 0) / 1000}
-                step={0.01}
-                min={0.01}
-                hint={`Seconds, or a score for CLS. "Poor" starts at: ${VITAL_NAMES.map((v) => `${v} ${v === "CLS" ? THRESHOLDS[v][1] : `${THRESHOLDS[v][1] / 1000} s`}`).join(", ")}`}
-              />
-            </div>
-            <div className="field-row">
-              <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} min={5} />
-              <NumberField name="minSamples" label="At least this many samples" value={p.minSamples} hint="So a few slow visits do not alert" />
-            </div>
-          </>
-        ) : null}
+            ) : null}
+          </div>
 
-        {rule.kind === "upstream_failing" ? (
-          <>
-            <label className="field">
-              <span>Call name</span>
-              <input name="callName" defaultValue={p.callName ?? ""} placeholder="Any call" maxLength={200} />
-              <span className="field-hint">As shown on the Requests page, e.g. “Payments: create charge”. Empty = every call.</span>
-            </label>
+          {rule.kind === "error_spike" ? (
             <div className="field-row">
               <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} />
-              <NumberField name="minCalls" label="At least this many calls" value={p.minCalls} />
-              <NumberField name="failurePercent" label="Failing share (%)" value={p.failurePercent} />
+              <NumberField name="minCount" label="At least this many errors" value={p.minCount} />
+              <NumberField name="factor" label="Times the usual rate" value={p.factor} hint="Usual = the hour before the window" />
             </div>
-          </>
-        ) : null}
+          ) : null}
 
-        <NumberField
-          name="cooldownMinutes"
-          label="Cooldown (minutes)"
-          value={rule.cooldownMinutes}
-          min={0}
-          hint={
-            rule.kind === "new_issue"
-              ? "Each new issue alerts once; 0 is usual."
-              : "No second alert for the same subject within this time."
-          }
-        />
-
-        <fieldset className="field">
-          <legend>
-            <strong>Send to</strong>
-          </legend>
-          {channels.length ? (
-            <div className="check-list">
-              {channels.map((c) => (
-                <label key={c.id}>
-                  <input type="checkbox" name="channels" value={c.id} defaultChecked={selected.has(c.id)} />
-                  {c.label}
+          {rule.kind === "vital_regression" ? (
+            <>
+              <div className="field-row">
+                <label className="field">
+                  <span>Web vital</span>
+                  <select name="vital" defaultValue={vital}>
+                    {VITAL_NAMES.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              ))}
-            </div>
-          ) : (
-            <span className="field-hint">
-              No channels yet; alerts are listed in the history only. <Link href="/alerts">Add a channel</Link> first to
-              be told.
+                <NumberField
+                  name="threshold"
+                  label="Alert when p75 is over"
+                  value={vital === "CLS" ? p.threshold : (p.threshold ?? 0) / 1000}
+                  step={0.01}
+                  min={0.01}
+                  hint={`Seconds, or a score for CLS. "Poor" starts at: ${VITAL_NAMES.map((v) => `${v} ${v === "CLS" ? THRESHOLDS[v][1] : `${THRESHOLDS[v][1] / 1000} s`}`).join(", ")}`}
+                />
+              </div>
+              <div className="field-row">
+                <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} min={5} />
+                <NumberField name="minSamples" label="At least this many samples" value={p.minSamples} hint="So a few slow visits do not alert" />
+              </div>
+            </>
+          ) : null}
+
+          {rule.kind === "upstream_failing" ? (
+            <>
+              <label className="field">
+                <span>Call name</span>
+                <input name="callName" defaultValue={p.callName ?? ""} placeholder="Any call" maxLength={200} />
+                <span className="field-hint">As shown on the Requests page, e.g. “Payments: create charge”. Empty = every call.</span>
+              </label>
+              <div className="field-row">
+                <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} />
+                <NumberField name="minCalls" label="At least this many calls" value={p.minCalls} />
+                <NumberField name="failurePercent" label="Failing share (%)" value={p.failurePercent} />
+              </div>
+            </>
+          ) : null}
+
+          <NumberField
+            name="cooldownMinutes"
+            label="Cooldown (minutes)"
+            value={rule.cooldownMinutes}
+            min={0}
+            hint={
+              rule.kind === "new_issue"
+                ? "Each new issue alerts once; 0 is usual."
+                : "No second alert for the same subject within this time."
+            }
+          />
+
+          <fieldset className="field">
+            <legend>
+              <strong>Send to</strong>
+            </legend>
+            {channels.length ? (
+              <div className="check-list">
+                {channels.map((c) => (
+                  <label key={c.id}>
+                    <input type="checkbox" name="channels" value={c.id} defaultChecked={selected.has(c.id)} />
+                    {c.label}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <span className="field-hint">
+                No channels yet; alerts are listed in the history only. <Link href="/alerts">Add a channel</Link> first to
+                be told.
+              </span>
+            )}
+          </fieldset>
+
+          <label className="check-list">
+            <span>
+              <input type="checkbox" name="enabled" value="on" defaultChecked={rule.enabled} /> Rule is on
             </span>
-          )}
+            <input type="hidden" name="enabled" value="off" />
+          </label>
+
         </fieldset>
-
-        <label className="check-list">
-          <span>
-            <input type="checkbox" name="enabled" value="on" defaultChecked={rule.enabled} /> Rule is on
-          </span>
-          <input type="hidden" name="enabled" value="off" />
-        </label>
-
-        <div className="form-actions">
-          <button type="submit">Save rule</button>
-          <Link href="/alerts">Cancel</Link>
-        </div>
+        {readOnly ? (
+          <p className="muted">Read-only access: sign in with the admin password to change this.</p>
+        ) : (
+          <div className="form-actions">
+            <button type="submit">Save rule</button>
+            <Link href="/alerts">Cancel</Link>
+          </div>
+        )}
       </form>
     </section>
   );
