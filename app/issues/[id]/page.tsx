@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BarChart, Header, StorageError } from "@/components/ui";
+import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { parseFilters, RANGES, type Filters } from "@/lib/filters";
-import { errorTitle, formatCount, formatTime } from "@/lib/format";
+import { errorTitle, formatBucket, formatCount, formatTime } from "@/lib/format";
 import { getIssue, parseIssueId } from "@/lib/issues";
 import type { ErrorDoc, IssueStatus } from "@/lib/types";
 import { changeIssueStatus } from "../actions";
@@ -20,9 +20,6 @@ const ACTIONS: Record<IssueStatus, { status: IssueStatus; label: string }[]> = {
   resolved: [{ status: "open", label: "Reopen" }],
   ignored: [{ status: "open", label: "Stop ignoring" }],
 };
-
-const formatBucket = (range: Filters["range"]) => (d: Date) =>
-  range === "14d" ? d.toISOString().slice(0, 10) : d.toISOString().slice(5, 16).replace("T", " ");
 
 export default async function IssuePage({
   params,
@@ -86,11 +83,11 @@ function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
       </section>
 
       <section className="grid" aria-label="Summary">
-        <Fact label="Events in range" value={formatCount(d.inRange)} />
-        <Fact label="Events all time" value={formatCount(issue.count)} />
-        <Fact label="First seen" value={formatTime(issue.firstSeen)} />
-        <Fact label="Last seen" value={formatTime(issue.lastSeen)} />
-        <Fact label="Last release" value={issue.lastRelease ?? "—"} />
+        <FactCard label="Events in range" value={formatCount(d.inRange)} />
+        <FactCard label="Events all time" value={formatCount(issue.count)} />
+        <FactCard label="First seen" value={formatTime(issue.firstSeen)} />
+        <FactCard label="Last seen" value={formatTime(issue.lastSeen)} />
+        <FactCard label="Last release" value={issue.lastRelease ?? "—"} />
       </section>
 
       <section className="card section">
@@ -130,45 +127,6 @@ function IssueDetail({ d, filters }: { d: Detail; filters: Filters }) {
         )}
       </section>
     </>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="card">
-      <div className="stat-label">{label}</div>
-      <div className="fact-value">{value}</div>
-    </div>
-  );
-}
-
-function Breakdown({ title, rows, total }: { title: string; rows: { value: string; n: number }[]; total: number }) {
-  return (
-    <div className="card">
-      <h2>{title}</h2>
-      {rows.length ? (
-        <ul className="breakdown">
-          {rows.map((r) => {
-            const share = total ? (r.n / total) * 100 : 0;
-            return (
-              <li key={r.value}>
-                <div className="breakdown-row">
-                  <span className="truncate" title={r.value}>
-                    {r.value}
-                  </span>
-                  <span className="num muted">{Math.round(share)}%</span>
-                </div>
-                <div className="meter">
-                  <span style={{ width: `${share}%` }} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="empty">No data.</p>
-      )}
-    </div>
   );
 }
 

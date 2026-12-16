@@ -1,0 +1,120 @@
+import Link from "next/link";
+import { FilterBar } from "@/components/FilterBar";
+import { BarChart, Header, Stat, StorageError } from "@/components/ui";
+import { listEnvs } from "@/lib/db";
+import { formatBucket, formatCount, formatMs, formatPercent, formatTime } from "@/lib/format";
+import { callHref, listCalls, parseRequestParams, SORT_OPTIONS, type CallList, type RequestParams } from "@/lib/requests";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Requests · Web Monitor" };
+
+export default async function RequestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const p = { ...parseRequestParams(await searchParams), name: undefined };
+  let data: CallList | null = null;
+  let envs: string[] = [];
+  let loadError: string | null = null;
+  try {
+    [data, envs] = await Promise.all([listCalls(p), listEnvs()]);
+  } catch (err) {
+    console.error("Failed to load requests:", err);
+    loadError = err instanceof Error ? err.message : String(err);
+  }
+
+  return (
+    <div className="shell">
+      <Header current="/requests" />
+      <FilterBar filters={p.filters} envs={envs}>
+        <label>
+          <span className="muted">Sort</span>
+          <select name="sort" defaultValue={p.sort}>
+            {SORT_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grow">
+          <span className="muted">Search</span>
+          <input type="search" name="q" defaultValue={p.q} placeholder="Call name, e.g. Magento" />
+        </label>
+      </FilterBar>
+      {data ? <RequestsBody data={data} p={p} /> : <StorageError message={loadError} />}
+    </div>
+  );
+}
+
+function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
+  const { total } = data;
+  return (
+    <>
+      <section className="grid" aria-label="Summary">
+        <Stat label="Upstream calls" value={formatCount(total.calls)} sub={`${formatCount(data.names)} different calls`} />
+        <Stat
+          label="Failed"
+          value={formatCount(total.failures)}
+          sub={total.calls ? `${formatPercent(total.failureRate)} of calls` : undefined}
+        />
+        <Stat label="Duration p75" value={formatMs(total.p75)} sub={`median ${formatMs(total.p50)}`} />
+        <Stat label="Duration p95" value={formatMs(total.p95)} sub={`slowest ${formatMs(total.maxMs)}`} />
+      </section>
+
+      <section className="card section">
+        <h2>Calls over time</h2>
+        {total.calls ? (
+          <BarChart buckets={data.chart} label="Upstream calls over time" formatBucket={formatBucket(p.filters.range)} />
+        ) : (
+          <p className="empty">
+            No upstream calls in this time range. They appear once the site wraps its calls in traceUpstream() (see the
+            integration guide).
+          </p>
+        )}
+      </section>
+
+      {data.calls.length ? (
+        <section className="card">
+          <h2>
+            Calls <span className="muted">{formatCount(data.names)}</span>
+          </h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th className="issue-col">Call</th>
+                  <th className="num">Calls</th>
+                  <th className="num">Failed</th>
+                  <th className="num hide-narrow">p75</th>
+                  <th className="num">p95</th>
+                  <th className="hide-narrow">Last call</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.calls.map((c) => (
+                  <tr key={c.name}>
+                    <td>
+                      <Link href={callHref(p, c.name)} className="issue-title">
+                        {c.name}
+                      </Link>
+                      {c.host ? <div className="muted issue-meta">{c.host}</div> : null}
+                    </td>
+                    <td className="num">{formatCount(c.calls)}</td>
+                    <td className="num">
+                      {c.failures ? <span className="badge poor">{formatPercent(c.failureRate)}</span> : "0"}
+                    </td>
+                    <td className="num hide-narrow">{formatMs(c.p75)}</td>
+                    <td className="num">{formatMs(c.p95)}</td>
+                    <td className="nowrap muted hide-narrow">{c.lastSeen ? formatTime(c.lastSeen) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}

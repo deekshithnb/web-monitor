@@ -26,18 +26,18 @@ export default async function OverviewPage({
     loadError = err instanceof Error ? err.message : String(err);
   }
 
-  // Links to the Issues page keep the selected range and environment.
-  const issuesQuery = new URLSearchParams({ range: filters.range, env: filters.env });
+  // Links to other pages keep the selected range and environment.
+  const filterQuery = new URLSearchParams({ range: filters.range, env: filters.env });
   return (
     <div className="shell">
       <Header current="/" />
       <FilterBar filters={filters} envs={overview?.envs ?? []} />
-      {overview ? <OverviewBody o={overview} issuesQuery={issuesQuery} /> : <StorageError message={loadError} />}
+      {overview ? <OverviewBody o={overview} filterQuery={filterQuery} /> : <StorageError message={loadError} />}
     </div>
   );
 }
 
-function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchParams }) {
+function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchParams }) {
   const score = healthScore(o);
   const scoreClass = score >= 85 ? "good" : score >= 60 ? "warn" : "poor";
   const tips = suggestions(o);
@@ -51,10 +51,10 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
           label="New issues"
           value={formatCount(o.newIssues)}
           sub={`${formatCount(o.openIssues)} open with recent events`}
-          href={`/issues?${issuesQuery}`}
+          href={`/issues?${filterQuery}`}
         />
-        <Stat label="Browser errors" value={formatCount(o.errorsBySource.browser)} href={`/issues?${issuesQuery}&source=browser`} />
-        <Stat label="Server errors" value={formatCount(o.errorsBySource.server)} href={`/issues?${issuesQuery}&source=server`} />
+        <Stat label="Browser errors" value={formatCount(o.errorsBySource.browser)} href={`/issues?${filterQuery}&source=browser`} />
+        <Stat label="Server errors" value={formatCount(o.errorsBySource.server)} href={`/issues?${filterQuery}&source=server`} />
         <Stat
           label="Server requests"
           value={formatCount(o.requests.count)}
@@ -63,7 +63,7 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
               ? `p75 ${formatMs(o.requests.p75)} · ${formatCount(o.requests.failed)} failed`
               : "No traced requests"
           }
-          href={`/traces?${issuesQuery}`}
+          href={`/traces?${filterQuery}`}
         />
         <Stat label="Failed browser requests" value={formatCount(o.failedNetworkCount)} />
         <Stat label="Blocking time" value={formatMs(o.blockingMs)} sub={`${formatCount(o.longTasks)} long tasks`} />
@@ -83,6 +83,7 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
                   {formatCount(v.samples)} samples
                 </>
               }
+              href={`/performance?${filterQuery}${name === "LCP" ? "" : `&vital=${name}`}`}
             />
           );
         })}
@@ -106,13 +107,17 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
 
       <div className="two-col">
         <section className="card">
-          <h2>Slowest upstream calls</h2>
+          <h2>
+            Slowest upstream calls <Link href={`/requests?${filterQuery}`} className="muted">all calls</Link>
+          </h2>
           <Table
             empty="No upstream calls recorded."
             head={["Call", "Calls", "p75", "Failures"]}
             numeric={[1, 2, 3]}
             rows={o.upstream.map((u) => [
-              <span key="n" className="truncate" title={u.name}>{u.name}</span>,
+              <Link key="n" href={`/requests/call?${filterQuery}&name=${encodeURIComponent(u.name)}`} className="truncate" title={u.name}>
+                {u.name}
+              </Link>,
               formatCount(u.calls),
               formatMs(u.p75),
               u.failures ? <span key="f" className="badge poor">{u.failures}</span> : "0",
@@ -120,13 +125,17 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
           />
         </section>
         <section className="card">
-          <h2>Top pages</h2>
+          <h2>
+            Top pages <Link href={`/performance?${filterQuery}`} className="muted">all routes</Link>
+          </h2>
           <Table
             empty="No page views recorded."
             head={["Route", "Views", "Errors"]}
             numeric={[1, 2]}
             rows={o.topPages.map((p) => [
-              <span key="r" className="truncate" title={p.route}>{p.route}</span>,
+              <Link key="r" href={`/performance/route?${filterQuery}&route=${encodeURIComponent(p.route)}`} className="truncate" title={p.route}>
+                {p.route}
+              </Link>,
               formatCount(p.hits),
               formatCount(p.errors),
             ])}
@@ -155,7 +164,7 @@ function OverviewBody({ o, issuesQuery }: { o: Overview; issuesQuery: URLSearchP
                     <td className="truncate" title={e.route}>{e.route ?? "—"}</td>
                     <td>
                       {e.issueId ? (
-                        <Link href={`/issues/${e.issueId}?range=${issuesQuery.get("range")}`}>
+                        <Link href={`/issues/${e.issueId}?range=${filterQuery.get("range")}`}>
                           {errorTitle(e.name, e.message)}
                         </Link>
                       ) : (

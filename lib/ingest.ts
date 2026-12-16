@@ -75,7 +75,7 @@ function base(raw: Obj, defaults: Defaults, source: Source) {
 
 function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const data = isObj(raw.data) ? raw.data : {};
-  const source: Source = raw.type === "server-error" || raw.type === "server-span" ? "server" : "browser";
+  const source: Source = typeof raw.type === "string" && raw.type.startsWith("server-") ? "server" : "browser";
   const ctx = { ...base(raw, defaults, source), route: route(raw.url) };
 
   switch (raw.type) {
@@ -122,8 +122,20 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
         traceId: id(data.traceId, TRACE_ID),
         data: obj(rest),
       });
+      // The Logs page shows browser console output next to server logs.
+      if (kind === "console.error") pushLog(batch, { ...ctx, level: "error", message: data.message });
       return;
     }
+    case "server-log":
+      pushLog(batch, {
+        ...ctx,
+        level: data.level,
+        message: data.message,
+        traceId: data.traceId,
+        spanId: data.spanId,
+        attrs: data.attrs,
+      });
+      return;
     case "server-span":
       batch.spans.push({
         ...ctx,
@@ -195,14 +207,28 @@ function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
         attrs: obj(data.attrs),
       });
       return;
-    case "log": {
-      const level = LOG_LEVELS.has(data.level as LogLevel) ? (data.level as LogLevel) : "info";
-      const message = str(data.message, 4000);
-      if (!message) return;
-      batch.logs.push({ ...ctx, level, message, spanId: id(data.spanId, SPAN_ID), attrs: obj(data.attrs) });
+    case "log":
+      pushLog(batch, { ...ctx, level: data.level, message: data.message, spanId: data.spanId, attrs: data.attrs });
       return;
-    }
   }
+}
+
+type LogContext = Omit<LogDoc, "level" | "message" | "traceId" | "spanId" | "attrs">;
+
+function pushLog(
+  batch: Batch,
+  { level, message, traceId, spanId, attrs, ...ctx }: LogContext & Partial<Record<"level" | "message" | "traceId" | "spanId" | "attrs", unknown>>,
+) {
+  const text = str(message, 4000);
+  if (!text) return;
+  batch.logs.push({
+    ...ctx,
+    level: LOG_LEVELS.has(level as LogLevel) ? (level as LogLevel) : "info",
+    message: text,
+    traceId: id(traceId, TRACE_ID),
+    spanId: id(spanId, SPAN_ID),
+    attrs: obj(attrs),
+  });
 }
 
 // Stack frames are "at fn (url:line:col)" (Chrome) or "fn@url:line:col"

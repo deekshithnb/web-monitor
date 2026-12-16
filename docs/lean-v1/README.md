@@ -73,7 +73,7 @@ One database, five collections. Every document has `app`, `env`, `release`, `sou
 | `issues` | One error group | `app`, `env`, `fingerprint`, `title`, `source`, `status` (`open`, `resolved`, `ignored`), `count`, `firstSeen`, `lastSeen`, `lastRelease`, `lastRoute`, `resolvedAt` | `{app, env, fingerprint}` unique, `{status, lastSeen}` |
 | `errors` | One error occurrence | `fingerprint`, `name`, `message`, `stack`, `kind`, `route`, `traceId`, `sessionId` | `{fingerprint, ts}`, TTL on `ts` |
 | `spans` | One span | `traceId`, `spanId`, `parentSpanId`, `name`, `kind`, `durationMs`, `ok`, `httpStatus`, `attrs` | `{traceId}`, TTL on `ts` |
-| `logs` | One log line | `level`, `message`, `attrs`, `traceId`, `spanId` | `{traceId}`, TTL on `ts`; a text index on `message` is added in step L4 |
+| `logs` | One log line | `level`, `message`, `attrs`, `traceId`, `spanId` | `{traceId}`, TTL on `ts`. Text search is a case-insensitive substring match within the time range, not a text index: it finds parts of ids and paths and saves index space |
 
 Indexes are kept to what the pages query, because on the free tier they use the same 512 MB as the data. The environment filter runs on the documents the time index selects; add `env`-led indexes only if pages get slow.
 
@@ -97,14 +97,14 @@ If the result is above about 400 MB, shorten retention, sample browser vitals, o
 Already sends `vital`, `pageview`, `longtask`, `network` and `error` (including `console.error`). Changes:
 
 - Add `source`, `release` and a `traceId` read from a `<meta name="traceparent">` tag that the server renders, so a page's browser errors link to the server request that produced it.
-- Send `console.error` as a log line as well as an error, so the Logs page shows browser logs.
+- `console.error` is stored as a log line as well as an error (done at ingest, so the script needs no change), so the Logs page shows browser logs.
 
 ### Server (elementvape `instrumentation.ts`, `lib/observability/webMonitor.ts`)
 
 Already sends errors (`onRequestError`, unhandled rejections) and upstream call timings from `magentoFetch` and the Apollo client. Changes:
 
 - **Traces:** register an OpenTelemetry tracer in `instrumentation.ts`, which makes Next.js create a span for every request, route render and `fetch`. A span exporter (`lib/observability/tracing.ts`) batches finished spans and posts them to `/api/ingest`. The Magento and Apollo calls are wrapped in `traceUpstream()`, so each appears as a named span ("Magento: getCart") with its `fetch` beneath it. To limit storage the exporter skips startup spans and internal steps under 5 ms, and `WEB_MONITOR_TRACE_SAMPLE_RATE` can record only a share of requests.
-- **Logs:** a `log.info / log.warn / log.error` helper in `webMonitor.ts` that attaches the active `traceId` and `spanId`. Existing `console.error` calls on the server can be routed to it.
+- **Logs:** a `log.info / log.warn / log.error` helper in `webMonitor.ts` that attaches the active `traceId` and `spanId`. Server `console.warn` and `console.error` output is sent the same way (`WEB_MONITOR_CAPTURE_CONSOLE=false` turns that off).
 - **Errors:** attach the active `traceId` to each server error, so an issue opens its trace.
 
 This step adds three dependencies to elementvape: `@opentelemetry/api` and `@opentelemetry/sdk-trace`, which were already in its dependency tree through Grafana Faro, and `@opentelemetry/context-async-hooks`, the only new package. `@vercel/otel` was not used: it brings more packages, and Next.js already creates the request, render and fetch spans.
@@ -158,11 +158,13 @@ Rough estimates, before any of the work is broken down further.
 | L5 | Performance and Requests pages, storage usage on the Overview page, README for setup | All six pages work with real elementvape data | 16 h |
 | | **Total** | | **≈ 88 h** |
 
-**Progress (2026-12-10):**
+**Progress (2026-12-15):**
 
 - **L1** done and tested locally against MongoDB 8.0: ingest in both formats, key and password checks, scrubbing, issue grouping, the Overview page.
 - **L2** done and tested locally: Issues list (status tabs, source, search, sort, paging), Issue detail (occurrence chart, route / browser / OS / release breakdown, recent occurrences with stack and breadcrumbs, resolve / ignore / reopen), automatic reopening, Overview links to issues. The browser script now sends stacks, error names, and browser family + OS (never the full user agent).
-- **L3** done and tested with a Next.js 16.5 test app (`cacheComponents` on, production and dev mode): Traces list (status, duration, route search, recent or slowest), trace timeline with span details, errors and logs of the trace; server errors link to their trace; Overview shows server requests (count, p75, failed) and upstream calls from traced spans. The elementvape changes are on its `EV-OBS-01-monitoring` branch (uncommitted): type-check, lint and the related tests pass, but the site itself has not been run with tracing.
+- **L3** done and tested with a Next.js 16.5 test app (`cacheComponents` on, production and dev mode): Traces list (status, duration, route search, recent or slowest), trace timeline with span details, errors and logs of the trace; server errors link to their trace; Overview shows server requests (count, p75, failed) and upstream calls from traced spans. The elementvape changes are committed and pushed on its `EV-OBS-01-monitoring` branch; the site itself has not been run with tracing.
+- **L4** done and tested with a Next.js 16.5 test app (`cacheComponents` on): Logs page (level, source and text filters, volume chart, expandable rows with stack and fields, link to the request trace); server `log` helper and captured `console.warn` / `console.error`, linked to their trace; browser `console.error` stored as log lines; emails and URL query strings removed. The elementvape changes are on its `EV-OBS-01-monitoring` branch (uncommitted); its tests and type-check pass.
+- **L5** built and tested locally with seeded browser data and upstream calls plus live traces from the test app: Performance page (vital cards with good / needs work / poor shares, p75 over time, routes table sortable by views or slowest vital) and route detail (vitals, page views, long tasks, the elements behind LCP / INP / CLS, slowest browser requests); Requests page (count, failure rate, p75 / p95, calls over time) and call detail (percentiles, p95 over time, failure reasons, slowest and failed calls linked to their traces); Overview cards and tables link to both. Storage use was already on the Overview. The release filter listed in §2 is not built; time range and environment filters are.
 - Not yet deployed to Vercel, so bytes per document on real traffic is still to be measured.
 
 ## 10. When to revisit

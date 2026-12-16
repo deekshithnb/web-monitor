@@ -47,6 +47,7 @@ NEXT_PUBLIC_WEB_MONITOR_APP_ID=shop-frontend          # empty = no browser monit
 NEXT_PUBLIC_WEB_MONITOR_ENV=production                # defaults to NODE_ENV
 NEXT_PUBLIC_WEB_MONITOR_RELEASE=                      # optional, e.g. a commit hash
 WEB_MONITOR_TRACE_SAMPLE_RATE=                        # optional, 0–1 share of requests traced; default 1
+WEB_MONITOR_CAPTURE_CONSOLE=                          # optional; false = don't send server console.warn/error
 ```
 
 `WEB_MONITOR_KEY` must **not** start with `NEXT_PUBLIC_`, or Next.js puts it in the browser bundle.
@@ -145,7 +146,7 @@ const WEB_MONITOR_APP_ID = process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID;
 - If your CSP uses nonces, pass `nonce={nonce}` as you do for your other scripts.
 - Mount it in one place only. The script also protects itself against loading twice.
 
-### 2.5 Server errors, request traces and upstream calls
+### 2.5 Server errors, logs, request traces and upstream calls
 
 Install the OpenTelemetry packages (they record a trace for every request):
 
@@ -155,7 +156,7 @@ npm install @opentelemetry/api@^1.9.1 @opentelemetry/sdk-trace@^2.11.0 @opentele
 
 Next.js creates the request, render and `fetch` spans itself once a tracer is registered; the files below register one and send the spans to the monitor.
 
-`lib/observability/webMonitor.ts`: server errors (with the trace id of their request) and `traceUpstream()` for calls to other services.
+`lib/observability/webMonitor.ts`: server errors and log lines (with the trace id of their request), and `traceUpstream()` for calls to other services.
 
 ```ts
 /**
@@ -174,15 +175,19 @@ Next.js creates the request, render and `fetch` spans itself once a tracer is re
  * Request traces come from OpenTelemetry (./tracing.ts). `traceUpstream()`
  * adds a span for each call to another service, and server errors carry the
  * trace id so the dashboard can link an error to its request.
+ *
+ * Logs: `log.info / log.warn / log.error` send a log line tagged with the
+ * current request's trace. Server `console.warn` and `console.error` output
+ * is sent the same way unless WEB_MONITOR_CAPTURE_CONSOLE=false.
  */
 
 import { isSpanContextValid, SpanKind, SpanStatusCode, trace, TraceFlags } from "@opentelemetry/api";
 
-type ServerEventType = "server-error" | "server-span";
+type ServerEventType = "server-error" | "server-span" | "server-log";
 
 type QueuedEvent = {
   type: ServerEventType;
-  url: string;
+  url?: string;
   data: Record<string, unknown>;
   /** performance.now() when recorded; converted to a timestamp when sent. */
   at: number;
@@ -216,7 +221,7 @@ export function readWebMonitorConfig() {
   };
 }
 
-function enqueue(type: ServerEventType, url: string, data: Record<string, unknown>) {
+function enqueue(type: ServerEventType, url: string | undefined, data: Record<string, unknown>) {
   if (!state.started) return;
   if (state.queue.length >= MAX_QUEUE) state.queue.shift();
   state.queue.push({ type, url, data, at: performance.now() });
@@ -258,6 +263,7 @@ export function startWebMonitor(): boolean {
   if (!config || state.started) return state.started;
   if (process.env.NEXT_PHASE === "phase-production-build") return false;
   state.started = true;
+  if (process.env.WEB_MONITOR_CAPTURE_CONSOLE !== "false") captureConsole();
   const timer = setInterval(() => void flush(config), FLUSH_INTERVAL_MS);
   timer.unref?.();
   return true;
@@ -275,17 +281,68 @@ function errorFields(error: unknown) {
   return { name: "NonError", message: String(error) };
 }
 
+// The current request's trace and span, if that trace is recorded: without
+// tracing the active span has an all-zero id, and with sampling most
+// requests are not recorded.
+function activeTrace() {
+  const span = trace.getActiveSpan()?.spanContext();
+  const recorded = span && isSpanContextValid(span) && (span.traceFlags & TraceFlags.SAMPLED) !== 0;
+  return recorded ? { traceId: span.traceId, spanId: span.spanId } : {};
+}
+
 export function recordServerError(
   error: unknown,
   url: string,
   details: Record<string, unknown> = {},
 ) {
-  // Only link traces that are recorded: without tracing the active span has
-  // an all-zero id, and with sampling most requests are not recorded.
-  const span = trace.getActiveSpan()?.spanContext();
-  const recorded = span && isSpanContextValid(span) && (span.traceFlags & TraceFlags.SAMPLED) !== 0;
-  const traceId = recorded ? span.traceId : undefined;
-  enqueue("server-error", url, { ...errorFields(error), traceId, ...details });
+  enqueue("server-error", url, { ...errorFields(error), traceId: activeTrace().traceId, ...details });
+}
+
+type LogLevel = "debug" | "info" | "warn" | "error";
+type LogAttributes = Record<string, string | number | boolean | null | undefined>;
+
+function recordLog(level: LogLevel, message: string, attrs?: LogAttributes) {
+  enqueue("server-log", undefined, { level, message: message.slice(0, 4000), ...activeTrace(), attrs });
+}
+
+/**
+ * Sends a log line to the web monitor, linked to the current request's trace.
+ * `attrs` are extra fields shown with the line, e.g. `{ sku, status }`; the
+ * monitor removes emails, card numbers and URL query strings.
+ */
+export const log = {
+  debug: (message: string, attrs?: LogAttributes) => recordLog("debug", message, attrs),
+  info: (message: string, attrs?: LogAttributes) => recordLog("info", message, attrs),
+  warn: (message: string, attrs?: LogAttributes) => recordLog("warn", message, attrs),
+  error: (message: string, attrs?: LogAttributes) => recordLog("error", message, attrs),
+};
+
+function formatConsoleArg(arg: unknown) {
+  if (typeof arg === "string") return arg;
+  if (arg instanceof Error) return `${arg.name}: ${arg.message}`;
+  try {
+    return JSON.stringify(arg) ?? String(arg);
+  } catch {
+    return String(arg);
+  }
+}
+
+// Also sends server console.warn / console.error output (including what
+// Next.js and libraries print). The original console still prints as before.
+function captureConsole() {
+  for (const level of ["warn", "error"] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      original(...args);
+      try {
+        const error = args.find((a): a is Error => a instanceof Error);
+        const stack = error?.stack?.split("\n").slice(1, 11).join("\n");
+        recordLog(level, args.map(formatConsoleArg).join(" "), stack ? { stack } : undefined);
+      } catch {
+        // Monitoring must never affect the site.
+      }
+    };
+  }
 }
 
 export type UpstreamCall = {
@@ -594,6 +651,18 @@ export function getCart(id: string) {
 
 Use a readable, low-variety name (for example `"CMS: page"`, `"GraphQL: getCart"`), never a URL with ids. The dashboard groups calls by name.
 
+**Logs.** Server `console.warn` and `console.error` output is sent automatically once `startWebMonitor()` runs, including what Next.js and libraries print; set `WEB_MONITOR_CAPTURE_CONSOLE=false` to turn that off. For your own log lines, use the helper; each line is linked to the request it was written in:
+
+```ts
+import { log } from "@/lib/observability/webMonitor";
+
+log.info("Cart merged", { items: cart.items.length });
+log.warn("Price fallback used", { sku });
+log.error("Payment provider declined", { status: res.status });
+```
+
+Keep messages short and put values in the second argument. The monitor removes emails, card numbers, tokens and URL query strings before storing either. Browser `console.error` calls appear on the Logs page too; the browser script already sends them.
+
 **Busy sites.** Every request becomes a trace of roughly 3–10 spans. If storage fills up, set `WEB_MONITOR_TRACE_SAMPLE_RATE` (for example `0.1` records one request in ten). Errors are always sent; only errors from recorded requests link to a trace.
 
 ### 2.6 Hosting notes
@@ -639,7 +708,7 @@ The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScrip
 
 ## 4. Node.js backends
 
-Copy `lib/observability/webMonitor.ts` from [§2.5](#25-server-errors-request-traces-and-upstream-calls), install `@opentelemetry/api` (it imports it), and set the same environment variables. Outside Next.js:
+Copy `lib/observability/webMonitor.ts` from [§2.5](#25-server-errors-logs-request-traces-and-upstream-calls), install `@opentelemetry/api` (it imports it), and set the same environment variables. Outside Next.js:
 
 ```ts
 import { recordServerError, startWebMonitor } from "./webMonitor";
@@ -688,6 +757,8 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 4. **Dashboard:** open the monitor, choose **Last hour** and your environment. Page views and vitals appear within a few seconds of the batch being sent.
 5. **Server data:** trigger a request that calls an upstream service; it appears under **Slowest upstream calls** within a few seconds.
 6. **Traces:** open **Traces**; each server request is listed. Open one to see its timeline: the request, its render, and each wrapped call with the `fetch` beneath it.
+7. **Performance and Requests:** after a few page views, **Performance** lists your routes with their vitals, and **Requests** lists each wrapped call with its failure rate and p95.
+8. **Logs:** call `log.info("monitor check")` in a page or route, load it, and open **Logs**. The line appears within a few seconds; expand it and use **Open the request trace**.
 
 ## 7. Troubleshooting
 
@@ -700,5 +771,7 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 | CSP errors in the browser console | The script or endpoint is not on your own domain; use the forwarding setup or add the monitor URL to the CSP |
 | Monitor returns `503` | The monitor's `INGEST_KEY`, `DASHBOARD_PASSWORD` or `MONGODB_URI` is not set, or MongoDB is unreachable |
 | Traces page stays empty | The OpenTelemetry packages are not installed, `startTracing()` is not called in `register()`, or `WEB_MONITOR_TRACE_SAMPLE_RATE` is `0`. Tracing never runs during `next build` |
+| Logs page stays empty | `startWebMonitor()` is not called in `register()`, or the log is written in the Edge runtime (only the Node.js runtime sends logs) |
+| A log line has no **Open the request trace** link | Tracing is off, the request was not sampled, or the line was written outside a request (at startup or in a timer) |
 | A trace shows the request but no upstream calls | The calls are not wrapped in `traceUpstream()`, or they run outside the request (for example in a background job) |
 | Errors from different pages are not grouped | The `url` or `routePath` sent is the real path with ids; send the route pattern instead |

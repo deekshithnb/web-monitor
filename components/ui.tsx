@@ -6,6 +6,9 @@ const NAV = [
   { href: "/", label: "Overview" },
   { href: "/issues", label: "Issues" },
   { href: "/traces", label: "Traces" },
+  { href: "/logs", label: "Logs" },
+  { href: "/performance", label: "Performance" },
+  { href: "/requests", label: "Requests" },
 ] as const;
 
 export function Header({ current, title }: { current: (typeof NAV)[number]["href"]; title?: string }) {
@@ -102,32 +105,74 @@ export function BarChart({
   buckets,
   label,
   formatBucket,
+  formatValue = String,
 }: {
   buckets: { start: Date; count: number }[];
   label: string;
   formatBucket: (d: Date) => string;
+  /** For charts of durations or other values rather than counts. */
+  formatValue?: (n: number) => string;
 }) {
   const max = Math.max(1, ...buckets.map((b) => b.count));
   const width = 100 / Math.max(1, buckets.length);
   const total = buckets.reduce((sum, b) => sum + b.count, 0);
   return (
     <figure className="chart">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={`${label}: ${total} in total`}>
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={formatValue === String ? `${label}: ${total} in total` : label}>
         {buckets.map((b, i) => {
           const h = (b.count / max) * 38;
           return (
             <rect key={i} x={i * width + width * 0.1} y={40 - h} width={width * 0.8} height={h} className="bar">
-              <title>{`${formatBucket(b.start)}: ${b.count}`}</title>
+              <title>{`${formatBucket(b.start)}: ${formatValue(b.count)}`}</title>
             </rect>
           );
         })}
       </svg>
       <figcaption className="chart-axis">
         <span>{buckets[0] ? formatBucket(buckets[0].start) : ""}</span>
-        <span>max {max}</span>
+        <span>max {formatValue(max)}</span>
         <span>{buckets.at(-1) ? formatBucket(buckets.at(-1)!.start) : ""}</span>
       </figcaption>
     </figure>
+  );
+}
+
+export function FactCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="card">
+      <div className="stat-label">{label}</div>
+      <div className="fact-value">{value}</div>
+    </div>
+  );
+}
+
+export function Breakdown({ title, rows, total }: { title: string; rows: { value: string; n: number }[]; total: number }) {
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      {rows.length ? (
+        <ul className="breakdown">
+          {rows.map((r) => {
+            const share = total ? (r.n / total) * 100 : 0;
+            return (
+              <li key={r.value}>
+                <div className="breakdown-row">
+                  <span className="truncate" title={r.value}>
+                    {r.value}
+                  </span>
+                  <span className="num muted">{Math.round(share)}%</span>
+                </div>
+                <div className="meter">
+                  <span style={{ width: `${share}%` }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="empty">No data.</p>
+      )}
+    </div>
   );
 }
 

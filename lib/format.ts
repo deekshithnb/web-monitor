@@ -1,3 +1,5 @@
+import type { RangeKey } from "./filters";
+
 /**
  * "Name: message", unless the message already starts with the name, as
  * browser messages do ("Uncaught TypeError: …").
@@ -9,7 +11,13 @@ export function errorTitle(name: string | undefined, message: string) {
 
 export const formatTime = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 
+/** Chart bucket label: the day for 14 days, otherwise month-day and time (UTC). */
+export const formatBucket = (range: RangeKey) => (d: Date) =>
+  range === "14d" ? d.toISOString().slice(0, 10) : d.toISOString().slice(5, 16).replace("T", " ");
+
 export const formatCount = (n: number) => n.toLocaleString("en-US");
+
+export const formatPercent = (share: number) => `${(share * 100).toFixed(share && share < 0.01 ? 1 : 0)}%`;
 
 export function formatMs(ms: number | null) {
   if (ms === null) return "—";

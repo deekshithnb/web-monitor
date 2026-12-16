@@ -1,0 +1,236 @@
+import { getStore } from "./db";
+import { bucketStart, fillBuckets, firstParam, matchFilters, parseFilters, type Filters } from "./filters";
+import { THRESHOLDS, VITAL_NAMES, type VitalName } from "./insights";
+import { rate, type Rating } from "./overview";
+
+// Web vitals per route, from the browser script's `vital` events. Values are
+// the 75th percentile (p75), the figure Google uses to rate a page.
+
+const ROUTE_LIMIT = 100;
+const TOP_LIMIT = 8;
+
+const p75Of = (input: string) => ({ $percentile: { input, p: [0.75], method: "approximate" } });
+const firstValue = (v: unknown) => (Array.isArray(v) && typeof v[0] === "number" ? v[0] : null);
+
+const SORTS = { views: "Most viewed", worst: "Slowest first" } as const;
+export type RouteSort = keyof typeof SORTS;
+export const SORT_OPTIONS = Object.entries(SORTS) as [RouteSort, string][];
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+export type PerformanceParams = { filters: Filters; vital: VitalName; sort: RouteSort; route?: string };
+
+export function parsePerformanceParams(params: SearchParams): PerformanceParams {
+  const vital = firstParam(params.vital);
+  const sort = firstParam(params.sort);
+  const route = firstParam(params.route)?.trim().slice(0, 500);
+  return {
+    filters: parseFilters(params),
+    vital: vital && vital in THRESHOLDS ? (vital as VitalName) : "LCP",
+    sort: sort && sort in SORTS ? (sort as RouteSort) : "views",
+    route: route || undefined,
+  };
+}
+
+export type VitalSummary = {
+  p75: number | null;
+  samples: number;
+  rating: Rating;
+  /** Share of samples rated good, needs improvement and poor (0–1). */
+  split: { good: number; warn: number; poor: number };
+};
+
+// Each sample is rated with the same thresholds as the p75, rather than
+// trusting the rating the browser sent.
+const thresholdFor = (index: 0 | 1) => ({
+  $switch: {
+    branches: VITAL_NAMES.map((n) => ({ case: { $eq: ["$name", n] }, then: THRESHOLDS[n][index] })),
+    default: null,
+  },
+});
+
+async function vitalSummaries(match: object): Promise<Record<VitalName, VitalSummary>> {
+  const s = await getStore();
+  const rows = await s.events
+    .aggregate<{ _id: VitalName; p75: number[]; samples: number; good: number; poor: number }>([
+      { $match: { ...match, type: "vital", name: { $in: VITAL_NAMES } } },
+      { $set: { goodMax: thresholdFor(0), poorMin: thresholdFor(1) } },
+      {
+        $group: {
+          _id: "$name",
+          p75: p75Of("$value"),
+          samples: { $sum: 1 },
+          good: { $sum: { $cond: [{ $lte: ["$value", "$goodMax"] }, 1, 0] } },
+          poor: { $sum: { $cond: [{ $gt: ["$value", "$poorMin"] }, 1, 0] } },
+        },
+      },
+    ])
+    .toArray();
+  return Object.fromEntries(
+    VITAL_NAMES.map((name) => {
+      const row = rows.find((r) => r._id === name);
+      const p75 = firstValue(row?.p75);
+      const samples = row?.samples ?? 0;
+      const good = samples ? row!.good / samples : 0;
+      const poor = samples ? row!.poor / samples : 0;
+      const warn = samples ? Math.max(0, 1 - good - poor) : 0;
+      return [name, { p75, samples, rating: rate(name, p75), split: { good, warn, poor } }];
+    }),
+  ) as Record<VitalName, VitalSummary>;
+}
+
+/** p75 of one vital per chart bucket; buckets without samples are 0. */
+async function vitalTrend(match: object, filters: Filters, vital: VitalName) {
+  const s = await getStore();
+  const rows = await s.events
+    .aggregate<{ _id: Date; p75: number[] }>([
+      { $match: { ...match, type: "vital", name: vital } },
+      { $group: { _id: bucketStart(filters), p75: p75Of("$value") } },
+    ])
+    .toArray();
+  return fillBuckets(
+    filters,
+    rows.map((r) => ({ _id: r._id, count: firstValue(r.p75) ?? 0 })),
+  );
+}
+
+export type RouteRow = {
+  route: string;
+  views: number;
+  vitals: Partial<Record<VitalName, { p75: number; samples: number; rating: Rating }>>;
+};
+
+export async function getPerformance(p: PerformanceParams) {
+  const s = await getStore();
+  const match = matchFilters(p.filters);
+  const [summary, trend, vitalRows, viewRows] = await Promise.all([
+    vitalSummaries(match),
+    vitalTrend(match, p.filters, p.vital),
+    s.events
+      .aggregate<{ _id: { route: string | null; name: VitalName }; p75: number[]; samples: number }>([
+        { $match: { ...match, type: "vital", name: { $in: VITAL_NAMES } } },
+        { $group: { _id: { route: "$route", name: "$name" }, p75: p75Of("$value"), samples: { $sum: 1 } } },
+      ])
+      .toArray(),
+    s.events
+      .aggregate<{ _id: string | null; views: number }>([
+        { $match: { ...match, type: "pageview" } },
+        { $group: { _id: "$route", views: { $sum: 1 } } },
+      ])
+      .toArray(),
+  ]);
+
+  const routes = new Map<string, RouteRow>();
+  const row = (route: string | null) => {
+    const key = route ?? "/";
+    let r = routes.get(key);
+    if (!r) routes.set(key, (r = { route: key, views: 0, vitals: {} }));
+    return r;
+  };
+  for (const v of viewRows) row(v._id).views += v.views;
+  for (const v of vitalRows) {
+    const p75 = firstValue(v.p75);
+    if (p75 !== null) row(v._id.route).vitals[v._id.name] = { p75, samples: v.samples, rating: rate(v._id.name, p75) };
+  }
+
+  const list = [...routes.values()].sort((a, b) =>
+    p.sort === "worst"
+      ? (b.vitals[p.vital]?.p75 ?? -1) - (a.vitals[p.vital]?.p75 ?? -1) || b.views - a.views
+      : b.views - a.views,
+  );
+  return { summary, trend, routes: list.slice(0, ROUTE_LIMIT), totalRoutes: list.length };
+}
+
+export type Performance = Awaited<ReturnType<typeof getPerformance>>;
+
+// The element each vital points at, from web-vitals attribution: the LCP
+// element, the element of the slowest interaction, the element that shifted.
+const TARGET_FIELD: Partial<Record<VitalName, string[]>> = {
+  LCP: ["$data.attribution.target", "$data.attribution.element"],
+  INP: ["$data.attribution.interactionTarget"],
+  CLS: ["$data.attribution.largestShiftTarget"],
+};
+
+export async function getRoutePerformance(p: PerformanceParams & { route: string }) {
+  const s = await getStore();
+  // Events without a route are listed under "/".
+  const match = {
+    ...matchFilters(p.filters),
+    ...(p.route === "/" ? { $or: [{ route: "/" }, { route: { $exists: false } }] } : { route: p.route }),
+  };
+  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows] = await Promise.all([
+    vitalSummaries(match),
+    vitalTrend(match, p.filters, p.vital),
+    s.events.countDocuments({ ...match, type: "pageview" }),
+    s.events
+      .aggregate<{ _id: Date; count: number }>([
+        { $match: { ...match, type: "pageview" } },
+        { $group: { _id: bucketStart(p.filters), count: { $sum: 1 } } },
+      ])
+      .toArray(),
+    s.events
+      .aggregate<{ count: number; blockingMs: number; p75: number[] }>([
+        { $match: { ...match, type: "longtask" } },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            blockingMs: { $sum: { $max: [0, { $subtract: [{ $ifNull: ["$durationMs", 0] }, 50] }] } },
+            p75: p75Of("$durationMs"),
+          },
+        },
+      ])
+      .toArray(),
+    Promise.all(
+      Object.entries(TARGET_FIELD).map(async ([name, fields]) => {
+        const target = fields!.reduceRight<unknown>((rest, f) => ({ $ifNull: [f, rest] }), null);
+        const rows = await s.events
+          .aggregate<{ _id: string; samples: number; p75: number[] }>([
+            { $match: { ...match, type: "vital", name } },
+            { $group: { _id: target, samples: { $sum: 1 }, p75: p75Of("$value") } },
+            { $match: { _id: { $type: "string", $ne: "" } } },
+            { $sort: { samples: -1 } },
+            { $limit: TOP_LIMIT },
+          ])
+          .toArray();
+        return [name as VitalName, rows.map((r) => ({ target: r._id, samples: r.samples, p75: firstValue(r.p75) ?? 0 }))] as const;
+      }),
+    ),
+    s.events
+      .aggregate<{ _id: string | null; calls: number; failures: number; p75: number[] }>([
+        { $match: { ...match, type: "network" } },
+        {
+          $group: {
+            _id: "$name",
+            calls: { $sum: 1 },
+            failures: { $sum: { $cond: [{ $eq: ["$ok", false] }, 1, 0] } },
+            p75: p75Of("$durationMs"),
+          },
+        },
+        { $sort: { calls: -1 } },
+        { $limit: 50 },
+      ])
+      .toArray(),
+  ]);
+
+  return {
+    route: p.route,
+    summary,
+    trend,
+    views,
+    viewChart: fillBuckets(p.filters, viewChart),
+    longTasks: {
+      count: longTaskRows[0]?.count ?? 0,
+      blockingMs: Math.round(longTaskRows[0]?.blockingMs ?? 0),
+      p75: firstValue(longTaskRows[0]?.p75),
+    },
+    targets: Object.fromEntries(targetRows) as Partial<Record<VitalName, { target: string; samples: number; p75: number }[]>>,
+    // Slowest first among the most-called targets.
+    network: networkRows
+      .map((r) => ({ name: r._id ?? "—", calls: r.calls, failures: r.failures, p75: firstValue(r.p75) }))
+      .sort((a, b) => (b.p75 ?? 0) - (a.p75 ?? 0))
+      .slice(0, 10),
+  };
+}
+
+export type RoutePerformance = Awaited<ReturnType<typeof getRoutePerformance>>;

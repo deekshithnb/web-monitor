@@ -2,7 +2,7 @@
 
 Web Monitor collects errors, traces, logs and performance telemetry from one website (browser and Next.js server) and shows them in a Next.js dashboard. Data is stored in MongoDB. The plan and its scope are in [docs/lean-v1](docs/lean-v1/README.md).
 
-Status: steps L1–L3 of the lean v1 plan. The Overview, Issues and Traces pages are ready. Logs, Performance and Requests pages come in steps L4–L5.
+Status: steps L1–L5 of the lean v1 plan are built: Overview, Issues, Traces, Logs, Performance and Requests pages. They have been tested with local data, not yet with real elementvape traffic.
 
 ## What It Collects
 
@@ -18,6 +18,7 @@ Status: steps L1–L3 of the lean v1 plan. The Overview, Issues and Traces pages
 
 - Request and render errors, linked to the trace of their request
 - Request traces from Next.js via OpenTelemetry: the request, its render steps, and each call to another service (for example Magento GraphQL) with timings and failures
+- Log lines (a `log` helper, plus server `console.warn` / `console.error` output), linked to the trace of their request
 
 ## Requirements
 
@@ -80,6 +81,11 @@ Vercel's free Hobby plan is meant for non-commercial use. Check the plan terms b
 | `/issues/<id>` | One issue: occurrences over time, affected routes / browsers / releases, recent stacks; resolve, ignore, reopen | Yes |
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
+| `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace | Yes |
+| `/performance` | Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
+| `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
+| `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
+| `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
 | `/monitor.js` | Browser script | No |
@@ -107,8 +113,11 @@ Two body formats are accepted:
 | `error` | `errors` + `issues` | `name`, `message`, `stack`, `filename`, `line`, `kind`, `browser`, `os`, `breadcrumbs` |
 | `server-error` | `errors` + `issues` | `name`, `message`, `stack`, `digest`, `kind`, `method`, `routePath`, … |
 | `server-span` | `spans` | `name`, `host`, `durationMs`, `ok`, `status`, `reason`, `message` |
+| `server-log` | `logs` | `level` (`debug`, `info`, `warn`, `error`), `message`, `traceId`, `spanId`, `attrs` |
 
-**Lean v1 format**, for traces and logs (sent by the OpenTelemetry exporter in [docs/integration-guide.md](docs/integration-guide.md#25-server-errors-request-traces-and-upstream-calls)):
+An `error` with `kind: "console.error"` is also stored as an `error` log line, so the Logs page shows browser console errors.
+
+**Lean v1 format**, for traces and logs (sent by the OpenTelemetry exporter in [docs/integration-guide.md](docs/integration-guide.md#25-server-errors-logs-request-traces-and-upstream-calls)):
 
 ```json
 { "app": "elementvape", "env": "production", "release": "a1b2c3d", "source": "server",
@@ -158,6 +167,9 @@ Serving everything through the site's own origin avoids CSP changes and keeps th
 │   ├── page.tsx              # Overview dashboard
 │   ├── issues/               # Issues list, issue detail, status actions
 │   ├── traces/               # Traces list and trace timeline
+│   ├── logs/                 # Logs list
+│   ├── performance/          # Vitals per route, route detail
+│   ├── requests/             # Upstream calls, call detail
 │   ├── login/                # Password form and sign-in/out actions
 │   ├── api/ingest/route.ts   # Ingest endpoint
 │   └── healthz/route.ts
@@ -167,10 +179,13 @@ Serving everything through the site's own origin avoids CSP changes and keeps th
 │   ├── overview.ts           # Overview aggregations
 │   ├── issues.ts             # Issue list, detail and status queries
 │   ├── traces.ts             # Trace list, trace detail and timeline layout
+│   ├── logs.ts               # Logs list and volume chart
+│   ├── performance.ts        # Vitals per route, rating shares, route detail
+│   ├── requests.ts           # Upstream call stats and call detail
 │   ├── insights.ts           # Health score and suggestions
 │   ├── scrub.ts              # Personal-data scrubbing
 │   └── auth.ts, secrets.ts   # Session cookie and secret comparison
-├── components/               # Header, filter bar, tables, bar chart
+├── components/               # Header, filter bar, tables, bar chart, vital cards
 ├── proxy.ts                  # Requires the login cookie on dashboard pages
 ├── src/monitor.ts            # Browser script source
 └── tsup.config.ts            # Builds public/monitor.js
