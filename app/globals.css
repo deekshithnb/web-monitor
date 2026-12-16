@@ -309,21 +309,12 @@ details pre {
 
 /* Navigation and layout shared by the dashboard pages */
 
-.brand {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 24px;
-}
-
-.brand nav,
 .tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.brand nav a,
 .tabs a {
   color: var(--muted);
   text-decoration: none;
@@ -331,7 +322,6 @@ details pre {
   border-radius: 6px;
 }
 
-.brand nav a[aria-current="page"],
 .tabs a[aria-current="page"] {
   color: var(--text);
   background: var(--code-bg);
@@ -953,4 +943,699 @@ button.link-button {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* Metrics (Grafana-style panels). Series colors follow the validated
+   reference palette; dark mode has its own steps, not an inversion. */
+
+.shell-wide {
+  max-width: 1600px;
+}
+
+.dash {
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --s4: #eda100;
+  --s5: #e87ba4;
+  --s6: #008300;
+  --s7: #6250d6;
+  --s8: #e34948;
+  --st-good: #0ca30c;
+  --st-warn: #fab219;
+  --st-poor: #d03b3b;
+  --q1: #86b6ef;
+  --q2: #5598e7;
+  --q3: #2a78d6;
+  --q4: #184f95;
+  --grid: #e9ebef;
+  --axis: #c3c7cf;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .dash {
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --s4: #c98500;
+    --s5: #d55181;
+    --s6: #008300;
+    --s7: #9085e9;
+    --s8: #e66767;
+    --q1: #184f95;
+    --q2: #256abf;
+    --q3: #3987e5;
+    --q4: #86b6ef;
+    --grid: #262b33;
+    --axis: #3a414c;
+  }
+}
+
+.tone-1 { --c: var(--s1); }
+.tone-2 { --c: var(--s2); }
+.tone-3 { --c: var(--s3); }
+.tone-4 { --c: var(--s4); }
+.tone-5 { --c: var(--s5); }
+.tone-6 { --c: var(--s6); }
+.tone-7 { --c: var(--s7); }
+.tone-8 { --c: var(--s8); }
+.tone-good { --c: var(--st-good); }
+.tone-warn { --c: var(--st-warn); }
+.tone-poor { --c: var(--st-poor); }
+.tone-no-data { --c: var(--muted); }
+.tone-prev { --c: var(--muted); }
+.tone-q1 { --c: var(--q1); }
+.tone-q2 { --c: var(--q2); }
+.tone-q3 { --c: var(--q3); }
+.tone-q4 { --c: var(--q4); }
+
+.panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px 12px;
+  position: relative;
+}
+
+/* One column on phones, two on tablets, twelve on wide screens. */
+@media (min-width: 600px) {
+  .dash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .span-3 { grid-column: span 1; }
+}
+
+@media (min-width: 900px) {
+  .dash { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .span-3 { grid-column: span 3; }
+  .span-4 { grid-column: span 4; }
+  .span-6 { grid-column: span 6; }
+  .span-8 { grid-column: span 8; }
+}
+
+/* The five small p75 charts share one full-width row. */
+.vital-row {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.vital-row .panel {
+  grid-column: auto;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 6px;
+  padding-right: 44px;
+}
+
+.panel-head h2 {
+  font-size: 13px;
+  margin: 0;
+}
+
+.panel-head h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.panel-tabs a {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.panel-tabs a[aria-current] {
+  background: var(--code-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Stat panels */
+
+.panel-stat {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  min-height: 128px;
+  padding-bottom: 0;
+}
+
+a.panel-stat:hover {
+  border-color: var(--accent);
+}
+
+.panel-stat-value {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  position: relative;
+  z-index: 1;
+}
+
+.panel-stat-sub {
+  font-size: 12px;
+  position: relative;
+  z-index: 1;
+}
+
+.spark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 48px;
+}
+
+.spark-fill {
+  fill: var(--c);
+  opacity: 0.16;
+}
+
+.spark-line {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+/* Gauges */
+
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.gauge {
+  display: block;
+  text-align: center;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 6px;
+  padding: 4px 4px 8px;
+}
+
+.gauge:hover {
+  background: var(--code-bg);
+}
+
+.gauge svg {
+  width: 100%;
+  max-width: 190px;
+  display: block;
+  margin: 0 auto;
+}
+
+.gauge-band,
+.gauge-track,
+.gauge-value {
+  fill: none;
+  stroke-linecap: butt;
+}
+
+.gauge-band {
+  stroke: var(--c);
+  stroke-width: 3;
+}
+
+.gauge-track {
+  stroke: var(--code-bg);
+  stroke-width: 10;
+}
+
+.gauge-value {
+  stroke: var(--c);
+  stroke-width: 10;
+}
+
+.gauge-number {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.gauge-name {
+  font-weight: 600;
+  margin-top: -8px;
+}
+
+.gauge-sub {
+  font-size: 12px;
+}
+
+/* Bar gauges */
+
+.bar-gauge {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.bar-gauge-row .truncate {
+  min-width: 0;
+}
+
+.bar-gauge-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.bar-gauge-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  margin-top: 3px;
+  overflow: hidden;
+}
+
+.bar-gauge-track span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--c);
+}
+
+/* Time series */
+
+.ts-view {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  font-size: 12px;
+}
+
+.ts-plot {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.ts-plot svg {
+  display: block;
+  /* Before the first measurement the chart is 600px wide; never wider than its panel. */
+  max-width: 100%;
+}
+
+.ts-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ts-grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+
+.ts-axis {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+
+.ts-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ts-line {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ts-line.dashed {
+  stroke-dasharray: 5 4;
+  stroke-width: 1.5;
+}
+
+.ts-fill {
+  fill: var(--c);
+  opacity: 0.18;
+}
+
+.ts-bar {
+  fill: var(--c);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+
+.ts-threshold {
+  stroke: var(--c);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.8;
+}
+
+.ts-threshold-label {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.ts-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.ts-dot {
+  fill: var(--c);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.ts-empty {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.ts-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 170px;
+  max-width: 260px;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.ts-tip-time {
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.ts-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ts-tip-row .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-key {
+  flex: none;
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--c);
+}
+
+.ts-key.box {
+  height: 10px;
+  width: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.ts-key.dashed {
+  border-top-style: dashed;
+  background: none;
+  height: 0;
+  width: 14px;
+  border-top: 2px dashed var(--c);
+}
+
+.ts-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 6px;
+}
+
+.ts-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ts-legend-item.off,
+.ts-legend-table tr.off {
+  opacity: 0.45;
+}
+
+.ts-legend-table {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.ts-legend-table th,
+.ts-legend-table td {
+  padding: 2px 6px;
+  border: 0;
+}
+
+.ts-legend-table th {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.ts-table {
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* Sidebar: icons and labels when expanded, an icon rail with tooltips when
+   collapsed. Narrow screens always get the rail; the toggle opens the full
+   menu over the page. */
+
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar {
+  --side-w: 220px;
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: var(--side-w);
+  height: 100vh;
+  padding: 10px 8px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  transition: width 0.15s ease;
+}
+
+.sidebar.collapsed {
+  --side-w: 56px;
+}
+
+.side-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.side-brand {
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side-bottom {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.side-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.side-toggle {
+  width: auto;
+  flex: none;
+}
+
+.side-item:hover {
+  background: var(--code-bg);
+  color: var(--text);
+}
+
+.side-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.side-item[aria-current="page"] {
+  background: var(--code-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.side-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.side-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Tooltips only show on the rail. */
+.side-tip {
+  display: none;
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+}
+
+.sidebar.collapsed:not(.mobile-open) :is(.side-brand, .side-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sidebar.collapsed:not(.mobile-open) .side-item:is(:hover, :focus-visible) .side-tip {
+  display: block;
+}
+
+.side-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgb(0 0 0 / 0.35);
+}
+
+@media (max-width: 759px) {
+  .sidebar {
+    --side-w: 56px;
+  }
+
+  .sidebar:not(.mobile-open) :is(.side-brand, .side-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sidebar:not(.mobile-open) .side-item:is(:hover, :focus-visible) .side-tip {
+    display: block;
+  }
+
+  /* The open menu lies over the page; a spacer keeps the rail's place. */
+  .sidebar.mobile-open {
+    position: fixed;
+    left: 0;
+    --side-w: 240px;
+    box-shadow: 4px 0 24px rgb(0 0 0 / 0.3);
+  }
+
+  .sidebar.mobile-open ~ .app-main {
+    margin-left: 56px;
+  }
+
+  .shell {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
 }

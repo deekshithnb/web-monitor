@@ -1,37 +1,11 @@
 import Link from "next/link";
-import { authMode } from "@/lib/auth";
-import { monitorName } from "@/lib/config";
-import { logout } from "@/app/login/actions";
+import { NAV, type NavHref } from "./nav";
 
-const NAV = [
-  { href: "/", label: "Overview" },
-  { href: "/issues", label: "Issues" },
-  { href: "/sessions", label: "Sessions" },
-  { href: "/traces", label: "Traces" },
-  { href: "/logs", label: "Logs" },
-  { href: "/performance", label: "Performance" },
-  { href: "/requests", label: "Requests" },
-  { href: "/alerts", label: "Alerts" },
-] as const;
-
-export function Header({ current, title }: { current: (typeof NAV)[number]["href"]; title?: string }) {
+/** The page title; navigation lives in the sidebar (components/Sidebar.tsx). */
+export function Header({ current, title }: { current: NavHref; title?: string }) {
   return (
     <header className="topbar">
-      <div className="brand">
-        <h1>{title ?? monitorName()}</h1>
-        <nav aria-label="Pages">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} aria-current={item.href === current ? "page" : undefined}>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </div>
-      {authMode() === "password" ? (
-        <form action={logout}>
-          <button className="link-button">Sign out</button>
-        </form>
-      ) : null}
+      <h1>{title ?? NAV.find((item) => item.href === current)?.label}</h1>
     </header>
   );
 }

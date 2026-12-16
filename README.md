@@ -2,7 +2,7 @@
 
 Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
-Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
+Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages, plus a Grafana-style Metrics dashboard. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
 
 ## What It Collects
 
@@ -97,6 +97,7 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | Path | Purpose | Login |
 | --- | --- | --- |
 | `/` | Overview dashboard | Yes |
+| `/metrics` | Grafana-style panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page | Yes |
 | `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
 | `/sessions` | Visitor sessions: entry and exit page, pages, clicks, errors, length; filter by errors, rage clicks or a visited page | Yes |
@@ -192,6 +193,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 .
 ├── app/
 │   ├── page.tsx              # Overview dashboard
+│   ├── metrics/              # Grafana-style dashboard
 │   ├── issues/               # Issues list, issue detail, status actions
 │   ├── sessions/             # Sessions list and session timeline
 │   ├── alerts/               # Alert rules, channels, history; settings actions
@@ -208,6 +210,7 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── db.ts                 # MongoDB connection, collections, indexes
 │   ├── ingest.ts             # Body parsing, normalization, fingerprints, writes
 │   ├── overview.ts           # Overview aggregations
+│   ├── metrics.ts            # Time series for the Metrics dashboard
 │   ├── issues.ts             # Issue list, detail and status queries
 │   ├── sessions.ts           # Session list, session timeline, steps before an error
 │   ├── alerts/               # Rule kinds, checks, delivery (Slack, email, webhook), runner with lock
@@ -221,7 +224,8 @@ Other websites need only the script tag. The [integration guide](docs/integratio
 │   ├── sourcemap-storage.ts  # Map files in MongoDB GridFS or S3
 │   ├── scrub.ts              # Personal-data scrubbing
 │   └── auth.ts, secrets.ts   # Session cookie and secret comparison
-├── components/               # Header, filter bar, tables, bar chart, vital cards
+├── components/               # Sidebar (collapsible; state kept in a cookie), page header, filter bar, tables, bar chart, vital cards
+│   └── charts/               # Metrics panels: time series (client), gauges, stats, bar gauges, auto-refresh
 ├── proxy.ts                  # Requires the login cookie on dashboard pages
 ├── instrumentation.ts        # Alert check timer on long-running servers
 ├── Dockerfile, docker-compose.yml, .env.template   # Self-hosting (docs/deploy.md)
