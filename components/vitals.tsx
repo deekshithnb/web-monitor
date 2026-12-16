@@ -63,12 +63,13 @@ export function performanceHref(p: PerformanceParams, changes: Partial<Record<"v
   const values: Record<string, string | undefined> = {
     range: p.filters.range,
     env: p.filters.env,
+    release: p.filters.release,
     vital: p.vital,
     sort: p.sort,
     route: p.route,
     ...changes,
   };
-  const defaults: Record<string, string> = { range: "24h", env: "all", vital: "LCP", sort: "views" };
+  const defaults: Record<string, string> = { range: "24h", env: "all", release: "all", vital: "LCP", sort: "views" };
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(values)) if (v && v !== defaults[k]) params.set(k, v);
   const path = values.route ? "/performance/route" : "/performance";

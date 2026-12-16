@@ -8,7 +8,7 @@ import type { ErrorDoc, IssueStatus } from "@/lib/types";
 import { changeIssueStatus } from "../actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Issue · Web Monitor" };
+export const metadata = { title: "Issue" };
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getIssue>>>;
 

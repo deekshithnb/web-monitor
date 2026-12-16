@@ -16,5 +16,6 @@ Phase 2 asked for files named `ADR-001-…`. To avoid renaming the Phase 1 recor
 | [0008](0008-authentication-strategy.md) | Authentication strategy | Proposed | ADR-007 authentication strategy |
 | [0009](0009-deployment-model.md) | Deployment model | Proposed | ADR-008 deployment model |
 | [0010](0010-lean-v1-scope.md) | Lean v1 scope: one site, MongoDB, Next.js dashboard. Sets aside 0002, 0003, 0005, 0007, 0008, 0009 for now | Accepted | — |
+| [0011](0011-self-hosted-toolkit.md) | Self-hosted copy per project; script tag and instrumentation kit | Accepted | — |
 
-**Only ADR-0010 is Accepted**, on the project owner's direction to build a lean v1 first. Phase 1 sign-off (P2-01) has not happened, and several decisions wait for validation spikes. Acceptance requires product owner and tech lead approval (Phase 3 prerequisite PR-01).
+**Only ADR-0010 and ADR-0011 are Accepted**, on the project owner's direction to build a lean v1 first and then make it reusable. Phase 1 sign-off (P2-01) has not happened, and several decisions wait for validation spikes. Acceptance requires product owner and tech lead approval (Phase 3 prerequisite PR-01).

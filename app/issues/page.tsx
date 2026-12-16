@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatCount, formatTime } from "@/lib/format";
 import {
   ISSUE_STATUSES,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/issues";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Issues · Web Monitor" };
+export const metadata = { title: "Issues" };
 
 /** Link to this page with some parameters changed; defaults are left out. */
 function issuesHref(p: IssueListParams, changes: Partial<Record<"status" | "page", string>>) {
@@ -22,6 +22,7 @@ function issuesHref(p: IssueListParams, changes: Partial<Record<"status" | "page
   const values: Record<string, string> = {
     range: p.filters.range,
     env: p.filters.env,
+    release: p.filters.release,
     status: p.status,
     source: p.source,
     q: p.q,
@@ -29,7 +30,7 @@ function issuesHref(p: IssueListParams, changes: Partial<Record<"status" | "page
     page: String(p.page),
     ...changes,
   };
-  const defaults: Record<string, string> = { range: "24h", env: "all", status: "open", source: "all", q: "", sort: "lastSeen", page: "1" };
+  const defaults: Record<string, string> = { range: "24h", env: "all", release: "all", status: "open", source: "all", q: "", sort: "lastSeen", page: "1" };
   for (const [k, v] of Object.entries(values)) if (v !== defaults[k]) params.set(k, v);
   const qs = params.toString();
   return qs ? `/issues?${qs}` : "/issues";
@@ -42,10 +43,10 @@ export default async function IssuesPage({
 }) {
   const p = parseIssueParams(await searchParams);
   let data: IssueList | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([listIssues(p), listEnvs()]);
+    [data, options] = await Promise.all([listIssues(p), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load issues:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -54,7 +55,7 @@ export default async function IssuesPage({
   return (
     <div className="shell">
       <Header current="/issues" />
-      <FilterBar filters={p.filters} envs={envs} hidden={{ status: p.status }}>
+      <FilterBar filters={p.filters} options={options} hidden={{ status: p.status }}>
         <label>
           <span className="muted">Source</span>
           <select name="source" defaultValue={p.source}>

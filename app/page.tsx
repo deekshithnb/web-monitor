@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, Stat, StorageError, Table } from "@/components/ui";
-import { parseFilters } from "@/lib/filters";
+import { storageLimitBytes } from "@/lib/config";
+import { NO_FILTER_OPTIONS } from "@/lib/db";
+import { filterParams, parseFilters } from "@/lib/filters";
 import { errorTitle, formatBytes, formatCount, formatMs, formatTime, formatVital } from "@/lib/format";
 import { healthScore, suggestions, VITAL_NAMES } from "@/lib/insights";
 import { getOverview, type Overview } from "@/lib/overview";
 
 export const dynamic = "force-dynamic";
-
-// Atlas M0 (free tier) storage limit, shared by data and indexes.
-const FREE_TIER_BYTES = 512 * 1024 ** 2;
 
 export default async function OverviewPage({
   searchParams,
@@ -27,14 +26,22 @@ export default async function OverviewPage({
   }
 
   // Links to other pages keep the selected range and environment.
-  const filterQuery = new URLSearchParams({ range: filters.range, env: filters.env });
+  const filterQuery = filterParams(filters);
   return (
     <div className="shell">
       <Header current="/" />
-      <FilterBar filters={filters} envs={overview?.envs ?? []} />
+      <FilterBar filters={filters} options={overview?.filterOptions ?? NO_FILTER_OPTIONS} />
       {overview ? <OverviewBody o={overview} filterQuery={filterQuery} /> : <StorageError message={loadError} />}
     </div>
   );
+}
+
+/** `path` with the current filters and any extra parameters. */
+function withFilters(filterQuery: URLSearchParams, path: string, extra: Record<string, string> = {}) {
+  const params = new URLSearchParams(filterQuery);
+  for (const [k, v] of Object.entries(extra)) params.set(k, v);
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
 }
 
 function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchParams }) {
@@ -51,10 +58,10 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
           label="New issues"
           value={formatCount(o.newIssues)}
           sub={`${formatCount(o.openIssues)} open with recent events`}
-          href={`/issues?${filterQuery}`}
+          href={withFilters(filterQuery, "/issues")}
         />
-        <Stat label="Browser errors" value={formatCount(o.errorsBySource.browser)} href={`/issues?${filterQuery}&source=browser`} />
-        <Stat label="Server errors" value={formatCount(o.errorsBySource.server)} href={`/issues?${filterQuery}&source=server`} />
+        <Stat label="Browser errors" value={formatCount(o.errorsBySource.browser)} href={withFilters(filterQuery, "/issues", { source: "browser" })} />
+        <Stat label="Server errors" value={formatCount(o.errorsBySource.server)} href={withFilters(filterQuery, "/issues", { source: "server" })} />
         <Stat
           label="Server requests"
           value={formatCount(o.requests.count)}
@@ -63,7 +70,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
               ? `p75 ${formatMs(o.requests.p75)} · ${formatCount(o.requests.failed)} failed`
               : "No traced requests"
           }
-          href={`/traces?${filterQuery}`}
+          href={withFilters(filterQuery, "/traces")}
         />
         <Stat label="Failed browser requests" value={formatCount(o.failedNetworkCount)} />
         <Stat label="Blocking time" value={formatMs(o.blockingMs)} sub={`${formatCount(o.longTasks)} long tasks`} />
@@ -83,7 +90,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
                   {formatCount(v.samples)} samples
                 </>
               }
-              href={`/performance?${filterQuery}${name === "LCP" ? "" : `&vital=${name}`}`}
+              href={withFilters(filterQuery, "/performance", name === "LCP" ? {} : { vital: name })}
             />
           );
         })}
@@ -108,14 +115,14 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
       <div className="two-col">
         <section className="card">
           <h2>
-            Slowest upstream calls <Link href={`/requests?${filterQuery}`} className="muted">all calls</Link>
+            Slowest upstream calls <Link href={withFilters(filterQuery, "/requests")} className="muted">all calls</Link>
           </h2>
           <Table
             empty="No upstream calls recorded."
             head={["Call", "Calls", "p75", "Failures"]}
             numeric={[1, 2, 3]}
             rows={o.upstream.map((u) => [
-              <Link key="n" href={`/requests/call?${filterQuery}&name=${encodeURIComponent(u.name)}`} className="truncate" title={u.name}>
+              <Link key="n" href={withFilters(filterQuery, "/requests/call", { name: u.name })} className="truncate" title={u.name}>
                 {u.name}
               </Link>,
               formatCount(u.calls),
@@ -126,14 +133,14 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
         </section>
         <section className="card">
           <h2>
-            Top pages <Link href={`/performance?${filterQuery}`} className="muted">all routes</Link>
+            Top pages <Link href={withFilters(filterQuery, "/performance")} className="muted">all routes</Link>
           </h2>
           <Table
             empty="No page views recorded."
             head={["Route", "Views", "Errors"]}
             numeric={[1, 2]}
             rows={o.topPages.map((p) => [
-              <Link key="r" href={`/performance/route?${filterQuery}&route=${encodeURIComponent(p.route)}`} className="truncate" title={p.route}>
+              <Link key="r" href={withFilters(filterQuery, "/performance/route", { route: p.route })} className="truncate" title={p.route}>
                 {p.route}
               </Link>,
               formatCount(p.hits),
@@ -164,7 +171,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
                     <td className="truncate" title={e.route}>{e.route ?? "—"}</td>
                     <td>
                       {e.issueId ? (
-                        <Link href={`/issues/${e.issueId}?range=${filterQuery.get("range")}`}>
+                        <Link href={withFilters(filterQuery, `/issues/${e.issueId}`)}>
                           {errorTitle(e.name, e.message)}
                         </Link>
                       ) : (
@@ -227,15 +234,20 @@ function StorageCard({ storage }: { storage: Overview["storage"] }) {
       </section>
     );
   }
-  const share = Math.min(100, (storage.bytes / FREE_TIER_BYTES) * 100);
+  // Shown against the plan's limit only when STORAGE_LIMIT_MB is set.
+  const limit = storageLimitBytes();
+  const share = limit ? Math.min(100, (storage.bytes / limit) * 100) : null;
   return (
     <section className="card">
       <h2>Storage</h2>
-      <div className="meter" role="img" aria-label={`${share.toFixed(1)}% of 512 MB`}>
-        <span style={{ width: `${share}%` }} />
-      </div>
+      {limit && share !== null ? (
+        <div className="meter" role="img" aria-label={`${share.toFixed(1)}% of ${formatBytes(limit)}`}>
+          <span style={{ width: `${share}%` }} />
+        </div>
+      ) : null}
       <p>
-        {formatBytes(storage.bytes)} used ({share.toFixed(1)}% of the 512 MB free tier): data{" "}
+        {formatBytes(storage.bytes)} used
+        {limit && share !== null ? ` (${share.toFixed(1)}% of ${formatBytes(limit)})` : ""}: data{" "}
         {formatBytes(storage.dataBytes)}, indexes {formatBytes(storage.indexBytes)}, {formatCount(storage.documents)}{" "}
         documents
         {storage.bytesPerDocument !== null ? `, about ${formatBytes(storage.bytesPerDocument)} per document` : ""}.

@@ -2,12 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatBucket, formatCount, formatMs, formatPercent, formatTime } from "@/lib/format";
 import { getCall, parseRequestParams, requestsHref, type CallDetail } from "@/lib/requests";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Upstream call · Web Monitor" };
+export const metadata = { title: "Upstream call" };
 
 export default async function CallPage({
   searchParams,
@@ -18,10 +18,10 @@ export default async function CallPage({
   const name = p.name;
   if (!name) notFound();
   let data: CallDetail | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([getCall({ ...p, name }), listEnvs()]);
+    [data, options] = await Promise.all([getCall({ ...p, name }), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load upstream call:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -34,7 +34,7 @@ export default async function CallPage({
         <Link href={requestsHref(p)}>← All calls</Link>
       </p>
       <h2 className="issue-heading">{name}</h2>
-      <FilterBar filters={p.filters} envs={envs} hidden={{ name, sort: p.sort, q: p.q }} />
+      <FilterBar filters={p.filters} options={options} hidden={{ name, sort: p.sort, q: p.q }} />
       {data ? (
         <CallBody d={data} range={p.filters.range} />
       ) : loadError ? (

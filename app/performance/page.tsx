@@ -2,13 +2,13 @@ import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, Header, StorageError } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint, VitalValue } from "@/components/vitals";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatBucket, formatCount, formatVital } from "@/lib/format";
 import { VITAL_NAMES } from "@/lib/insights";
 import { getPerformance, parsePerformanceParams, SORT_OPTIONS, type Performance, type PerformanceParams } from "@/lib/performance";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Performance · Web Monitor" };
+export const metadata = { title: "Performance" };
 
 export default async function PerformancePage({
   searchParams,
@@ -17,10 +17,10 @@ export default async function PerformancePage({
 }) {
   const p = { ...parsePerformanceParams(await searchParams), route: undefined };
   let data: Performance | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([getPerformance(p), listEnvs()]);
+    [data, options] = await Promise.all([getPerformance(p), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load performance:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -29,7 +29,7 @@ export default async function PerformancePage({
   return (
     <div className="shell">
       <Header current="/performance" />
-      <FilterBar filters={p.filters} envs={envs} hidden={{ vital: p.vital }}>
+      <FilterBar filters={p.filters} options={options} hidden={{ vital: p.vital }}>
         <label>
           <span className="muted">Sort routes</span>
           <select name="sort" defaultValue={p.sort}>

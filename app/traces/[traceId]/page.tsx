@@ -5,7 +5,7 @@ import { errorTitle, formatCount, formatMs, formatTime } from "@/lib/format";
 import { getTrace, isTraceId, type TraceDetail, type WaterfallRow } from "@/lib/traces";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Trace · Web Monitor" };
+export const metadata = { title: "Trace" };
 
 export default async function TracePage({ params }: { params: Promise<{ traceId: string }> }) {
   const { traceId } = await params;

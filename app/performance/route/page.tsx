@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, FactCard, Header, StorageError, Table } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint } from "@/components/vitals";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatBucket, formatCount, formatMs, formatVital } from "@/lib/format";
 import type { VitalName } from "@/lib/insights";
 import {
@@ -13,7 +13,7 @@ import {
 } from "@/lib/performance";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Route performance · Web Monitor" };
+export const metadata = { title: "Route performance" };
 
 const TARGET_TITLES: [VitalName, string][] = [
   ["LCP", "Largest element (LCP)"],
@@ -29,10 +29,10 @@ export default async function RoutePerformancePage({
   const p = parsePerformanceParams(await searchParams);
   const route = p.route ?? "/";
   let data: RoutePerformance | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([getRoutePerformance({ ...p, route }), listEnvs()]);
+    [data, options] = await Promise.all([getRoutePerformance({ ...p, route }), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load route performance:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -45,7 +45,7 @@ export default async function RoutePerformancePage({
         <Link href={performanceHref(p, { route: "" })}>← All routes</Link>
       </p>
       <h2 className="issue-heading">{route}</h2>
-      <FilterBar filters={p.filters} envs={envs} hidden={{ route, vital: p.vital, sort: p.sort }} />
+      <FilterBar filters={p.filters} options={options} hidden={{ route, vital: p.vital, sort: p.sort }} />
       {data ? <RouteBody data={data} p={{ ...p, route }} /> : <StorageError message={loadError} />}
     </div>
   );

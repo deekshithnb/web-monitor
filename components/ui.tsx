@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { authMode } from "@/lib/auth";
+import { monitorName } from "@/lib/config";
 import { logout } from "@/app/login/actions";
 
 const NAV = [
@@ -15,7 +16,7 @@ export function Header({ current, title }: { current: (typeof NAV)[number]["href
   return (
     <header className="topbar">
       <div className="brand">
-        <h1>{title ?? "Web Monitor"}</h1>
+        <h1>{title ?? monitorName()}</h1>
         <nav aria-label="Pages">
           {NAV.map((item) => (
             <Link key={item.href} href={item.href} aria-current={item.href === current ? "page" : undefined}>

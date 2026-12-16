@@ -42,11 +42,23 @@ export function parseIssueParams(params: SearchParams): IssueListParams {
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * Issues carry only their last release, so a release filter selects the
+ * issues that have an occurrence in that release within the range.
+ */
+export async function releaseIssueFilter(filters: Filters): Promise<Filter<IssueDoc>> {
+  if (filters.release === "all") return {};
+  const s = await getStore();
+  const fingerprints = await s.errors.distinct("fingerprint", matchFilters(filters));
+  return { fingerprint: { $in: fingerprints } };
+}
+
 /** Issues with an occurrence in the selected range. */
 export async function listIssues(p: IssueListParams) {
   const s = await getStore();
   const { env, from, to } = p.filters;
   const base: Filter<IssueDoc> = {
+    ...(await releaseIssueFilter(p.filters)),
     lastSeen: { $gte: from, $lte: to },
     ...(env !== "all" ? { env } : {}),
     ...(p.source !== "all" ? { source: p.source } : {}),

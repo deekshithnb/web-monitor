@@ -15,7 +15,7 @@ Then [check that data arrives](#6-check-that-it-works).
 
 ## 1. Before you start
 
-You need from the web-monitor deployment:
+Each project runs its own web-monitor. If yours is not running yet, deploy it first with the [deploy guide](deploy.md). You need from that deployment:
 
 | Value | Where it comes from |
 | --- | --- |

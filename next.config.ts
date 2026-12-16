@@ -9,6 +9,9 @@ const CORS_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The Docker image runs the self-contained server Next.js builds with
+  // output "standalone"; Vercel and `npm start` use the normal output.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // Stops Next.js from treating a lockfile in a parent folder as the root.
   turbopack: { root: process.cwd() },
   // Senders built for the prototype post to /ingest; keep that path working.

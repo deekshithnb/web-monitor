@@ -1,8 +1,8 @@
 # Web Monitor
 
-Web Monitor collects errors, traces, logs and performance telemetry from one website (browser and Next.js server) and shows them in a Next.js dashboard. Data is stored in MongoDB. The plan and its scope are in [docs/lean-v1](docs/lean-v1/README.md).
+Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
-Status: steps L1–L5 of the lean v1 plan are built: Overview, Issues, Traces, Logs, Performance and Requests pages. They have been tested with local data, not yet with real elementvape traffic.
+Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); step T1 (configuration, release filter, Docker, deploy guide) is done.
 
 ## What It Collects
 
@@ -23,7 +23,8 @@ Status: steps L1–L5 of the lean v1 plan are built: Overview, Issues, Traces, L
 ## Requirements
 
 - Node.js 20.9 or newer
-- MongoDB 7.0 or newer, for example a free MongoDB Atlas M0 cluster. Percentiles use the `$percentile` operator, which older versions do not have.
+- MongoDB 7.0 or newer (MongoDB Atlas, a managed service, or the Docker Compose setup). Percentiles use the `$percentile` operator, which older versions do not have.
+- Or Docker with the Compose plugin, which runs both: see [docs/deploy.md](docs/deploy.md).
 
 ## Setup
 
@@ -32,7 +33,7 @@ npm install
 ```
 
 ```bash
-cp .env.example .env.local
+cp .env.template .env.local
 ```
 
 Set `MONGODB_URI` in `.env.local`, then start the development server on port 4000:
@@ -62,15 +63,19 @@ npm start
 | `RETENTION_DAYS` | `14` | Events, errors, spans and logs older than this are deleted automatically. Issues are kept |
 | `INGEST_KEY` | — | Shared secret senders must provide. **Required in production**: without it ingest returns `503` |
 | `DASHBOARD_PASSWORD` | — | Dashboard password. **Required in production**: without it the dashboard returns `503` |
+| `MONITOR_NAME` | `Web Monitor` | Name in the dashboard header, browser tab and sign-in page |
+| `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size; the Overview then shows how full storage is |
 
-## Deploying on Vercel
+## Deploying
+
+[docs/deploy.md](docs/deploy.md) covers Vercel + MongoDB Atlas, Docker Compose (app + MongoDB) and a plain Docker image. In short, for Vercel:
 
 1. `vercel.json` sets the framework to Next.js. If the Vercel project was created with another framework preset, check that **Settings → Build and Deployment → Framework Preset** shows Next.js.
-2. Set `MONGODB_URI`, `MONGODB_DB`, `INGEST_KEY` and `DASHBOARD_PASSWORD` under **Settings → Environment Variables**, then redeploy.
+2. Set `MONGODB_URI`, `INGEST_KEY`, `DASHBOARD_PASSWORD` and any optional variables under **Settings → Environment Variables**, then redeploy.
 3. In Atlas, allow connections from Vercel under **Network Access**. Vercel has no fixed outgoing IP addresses on most plans, so this usually means `0.0.0.0/0` together with a strong database password.
 4. Set the same `INGEST_KEY` as `WEB_MONITOR_KEY` in the monitored site.
 
-Vercel's free Hobby plan is meant for non-commercial use. Check the plan terms before monitoring a commercial site with it.
+Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before monitoring a commercial site with it.
 
 ## Endpoints
 
@@ -97,10 +102,10 @@ The key is sent in the `X-Web-Monitor-Key` header, or as `key` in the body for b
 
 Two body formats are accepted:
 
-**Prototype format**, used by the current browser script and elementvape server code: an item, an array of items, or `{ "key": "...", "events": [...] }`.
+**Prototype format**, used by the browser script and the first server integration: an item, an array of items, or `{ "key": "...", "events": [...] }`.
 
 ```json
-[{ "type": "server-span", "appId": "elementvape", "env": "production", "url": "/", "ts": 1765370000000,
+[{ "type": "server-span", "appId": "my-shop", "env": "production", "url": "/", "ts": 1765370000000,
    "data": { "name": "GraphQL request: getCart", "host": "example.com", "durationMs": 412, "ok": true } }]
 ```
 
@@ -120,7 +125,7 @@ An `error` with `kind: "console.error"` is also stored as an `error` log line, s
 **Lean v1 format**, for traces and logs (sent by the OpenTelemetry exporter in [docs/integration-guide.md](docs/integration-guide.md#25-server-errors-logs-request-traces-and-upstream-calls)):
 
 ```json
-{ "app": "elementvape", "env": "production", "release": "a1b2c3d", "source": "server",
+{ "app": "my-shop", "env": "production", "release": "a1b2c3d", "source": "server",
   "events": [
     { "kind": "span", "ts": 1765370000000, "data": { "traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
       "name": "GET /product/[slug]", "spanKind": "server", "durationMs": 412, "ok": true } },
@@ -183,10 +188,12 @@ Serving everything through the site's own origin avoids CSP changes and keeps th
 │   ├── performance.ts        # Vitals per route, rating shares, route detail
 │   ├── requests.ts           # Upstream call stats and call detail
 │   ├── insights.ts           # Health score and suggestions
+│   ├── config.ts             # Deployment settings (name, storage limit)
 │   ├── scrub.ts              # Personal-data scrubbing
 │   └── auth.ts, secrets.ts   # Session cookie and secret comparison
 ├── components/               # Header, filter bar, tables, bar chart, vital cards
 ├── proxy.ts                  # Requires the login cookie on dashboard pages
+├── Dockerfile, docker-compose.yml, .env.template   # Self-hosting (docs/deploy.md)
 ├── src/monitor.ts            # Browser script source
 └── tsup.config.ts            # Builds public/monitor.js
 ```

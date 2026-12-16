@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, Header, StorageError } from "@/components/ui";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatBucket, formatCount, formatTime } from "@/lib/format";
 import {
   LEVEL_OPTIONS,
@@ -14,19 +14,20 @@ import {
 } from "@/lib/logs";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Logs · Web Monitor" };
+export const metadata = { title: "Logs" };
 
 function logsHref(p: LogListParams, page: number) {
   const params = new URLSearchParams();
   const values: Record<string, string> = {
     range: p.filters.range,
     env: p.filters.env,
+    release: p.filters.release,
     q: p.q,
     level: p.level,
     source: p.source,
     page: String(page),
   };
-  const defaults: Record<string, string> = { range: "24h", env: "all", q: "", level: "all", source: "all", page: "1" };
+  const defaults: Record<string, string> = { range: "24h", env: "all", release: "all", q: "", level: "all", source: "all", page: "1" };
   for (const [k, v] of Object.entries(values)) if (v !== defaults[k]) params.set(k, v);
   const qs = params.toString();
   return qs ? `/logs?${qs}` : "/logs";
@@ -39,10 +40,10 @@ export default async function LogsPage({
 }) {
   const p = parseLogParams(await searchParams);
   let data: LogList | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([listLogs(p), listEnvs()]);
+    [data, options] = await Promise.all([listLogs(p), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load logs:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -51,7 +52,7 @@ export default async function LogsPage({
   return (
     <div className="shell">
       <Header current="/logs" />
-      <FilterBar filters={p.filters} envs={envs}>
+      <FilterBar filters={p.filters} options={options}>
         <label>
           <span className="muted">Level</span>
           <select name="level" defaultValue={p.level}>

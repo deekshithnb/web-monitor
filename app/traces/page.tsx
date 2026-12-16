@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatCount, formatMs, formatTime } from "@/lib/format";
 import {
   listTraces,
@@ -14,20 +14,21 @@ import {
 } from "@/lib/traces";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Traces · Web Monitor" };
+export const metadata = { title: "Traces" };
 
 function tracesHref(p: TraceListParams, page: number) {
   const params = new URLSearchParams();
   const values: Record<string, string> = {
     range: p.filters.range,
     env: p.filters.env,
+    release: p.filters.release,
     q: p.q,
     status: p.failedOnly ? "failed" : "all",
     min: String(p.minMs),
     sort: p.sort,
     page: String(page),
   };
-  const defaults: Record<string, string> = { range: "24h", env: "all", q: "", status: "all", min: "0", sort: "recent", page: "1" };
+  const defaults: Record<string, string> = { range: "24h", env: "all", release: "all", q: "", status: "all", min: "0", sort: "recent", page: "1" };
   for (const [k, v] of Object.entries(values)) if (v !== defaults[k]) params.set(k, v);
   const qs = params.toString();
   return qs ? `/traces?${qs}` : "/traces";
@@ -40,10 +41,10 @@ export default async function TracesPage({
 }) {
   const p = parseTraceParams(await searchParams);
   let data: TraceList | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([listTraces(p), listEnvs()]);
+    [data, options] = await Promise.all([listTraces(p), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load traces:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -52,7 +53,7 @@ export default async function TracesPage({
   return (
     <div className="shell">
       <Header current="/traces" />
-      <FilterBar filters={p.filters} envs={envs}>
+      <FilterBar filters={p.filters} options={options}>
         <label>
           <span className="muted">Status</span>
           <select name="status" defaultValue={p.failedOnly ? "failed" : "all"}>

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, Header, Stat, StorageError } from "@/components/ui";
-import { listEnvs } from "@/lib/db";
+import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { formatBucket, formatCount, formatMs, formatPercent, formatTime } from "@/lib/format";
 import { callHref, listCalls, parseRequestParams, SORT_OPTIONS, type CallList, type RequestParams } from "@/lib/requests";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Requests · Web Monitor" };
+export const metadata = { title: "Requests" };
 
 export default async function RequestsPage({
   searchParams,
@@ -15,10 +15,10 @@ export default async function RequestsPage({
 }) {
   const p = { ...parseRequestParams(await searchParams), name: undefined };
   let data: CallList | null = null;
-  let envs: string[] = [];
+  let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, envs] = await Promise.all([listCalls(p), listEnvs()]);
+    [data, options] = await Promise.all([listCalls(p), listFilterOptions()]);
   } catch (err) {
     console.error("Failed to load requests:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -27,7 +27,7 @@ export default async function RequestsPage({
   return (
     <div className="shell">
       <Header current="/requests" />
-      <FilterBar filters={p.filters} envs={envs}>
+      <FilterBar filters={p.filters} options={options}>
         <label>
           <span className="muted">Sort</span>
           <select name="sort" defaultValue={p.sort}>

@@ -1,22 +1,28 @@
+import type { FilterOptions } from "@/lib/db";
 import { RANGES, type Filters } from "@/lib/filters";
 
+// A value from the URL stays selectable even if no recent data has it.
+const withSelected = (values: string[], selected: string) =>
+  selected === "all" || values.includes(selected) ? values : [...values, selected];
+
 /**
- * Time range and environment selectors, submitted as a GET form so the
- * filters live in the URL. `hidden` keeps other page parameters; `children`
- * adds page-specific fields.
+ * Time range, environment and release selectors, submitted as a GET form so
+ * the filters live in the URL. `hidden` keeps other page parameters;
+ * `children` adds page-specific fields.
  */
 export function FilterBar({
   filters,
-  envs,
+  options,
   hidden = {},
   children,
 }: {
   filters: Filters;
-  envs: string[];
+  options: FilterOptions;
   hidden?: Record<string, string | undefined>;
   children?: React.ReactNode;
 }) {
-  const envOptions = filters.env === "all" || envs.includes(filters.env) ? envs : [...envs, filters.env];
+  const envOptions = withSelected(options.envs, filters.env);
+  const releaseOptions = withSelected(options.releases, filters.release);
   return (
     <form method="get" className="filters card">
       {Object.entries(hidden).map(([name, value]) =>
@@ -43,6 +49,19 @@ export function FilterBar({
           ))}
         </select>
       </label>
+      {releaseOptions.length ? (
+        <label>
+          <span className="muted">Release</span>
+          <select name="release" defaultValue={filters.release}>
+            <option value="all">All</option>
+            {releaseOptions.map((release) => (
+              <option key={release} value={release}>
+                {release}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {children}
       <button type="submit">Apply</button>
     </form>

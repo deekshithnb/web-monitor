@@ -1,0 +1,10 @@
+.git
+node_modules
+.next
+docs
+*.tsbuildinfo
+next-env.d.ts
+public/monitor.js
+.env
+.env.*
+!.env.template

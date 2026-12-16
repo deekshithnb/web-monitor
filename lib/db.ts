@@ -47,16 +47,47 @@ async function connect(): Promise<Store> {
   return store;
 }
 
-/** Environments seen in the retention window; some only send server data. */
-export async function listEnvs() {
+export type FilterOptions = { envs: string[]; releases: string[] };
+
+export const NO_FILTER_OPTIONS: FilterOptions = { envs: [], releases: [] };
+
+const MAX_RELEASES = 50;
+
+/**
+ * Environments and releases seen in the retention window, for the filter
+ * bar. Releases are newest first. Some apps only send server data, so all
+ * telemetry collections are read.
+ */
+export async function listFilterOptions(): Promise<FilterOptions> {
   const s = await getStore();
   const recent = { ts: { $gte: new Date(Date.now() - retentionDays() * 86400_000) } };
-  const lists = await Promise.all([s.events, s.errors, s.spans, s.logs].map((c) => c.distinct("env", recent)));
-  return [...new Set(lists.flat())].filter((e): e is string => typeof e === "string").sort();
+  const collections = EXPIRING.map((name) => s.db.collection(name));
+  const [envLists, releaseLists] = await Promise.all([
+    Promise.all(collections.map((c) => c.distinct("env", recent))),
+    Promise.all(
+      collections.map((c) =>
+        c
+          .aggregate<{ _id: string; last: Date }>([
+            { $match: { ...recent, release: { $type: "string" } } },
+            { $group: { _id: "$release", last: { $max: "$ts" } } },
+          ])
+          .toArray(),
+      ),
+    ),
+  ]);
+  const lastSeen = new Map<string, number>();
+  for (const r of releaseLists.flat()) lastSeen.set(r._id, Math.max(lastSeen.get(r._id) ?? 0, r.last.getTime()));
+  return {
+    envs: [...new Set(envLists.flat())].filter((e): e is string => typeof e === "string").sort(),
+    releases: [...lastSeen.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_RELEASES)
+      .map(([release]) => release),
+  };
 }
 
-// Kept to what the dashboard queries need: on the free Atlas tier, indexes
-// count against the same 512 MB as the data.
+// Kept to what the dashboard queries need: indexes take storage and slow
+// every write a little.
 async function ensureIndexes(s: Store) {
   const ttlSeconds = Math.round(retentionDays() * 86400);
   await Promise.all([

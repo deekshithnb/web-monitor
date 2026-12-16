@@ -40,8 +40,15 @@ export function callHref(p: RequestParams, name: string) {
 }
 
 function linkWith(path: string, p: RequestParams, extra: Record<string, string>) {
-  const values: Record<string, string> = { range: p.filters.range, env: p.filters.env, sort: p.sort, q: p.q, ...extra };
-  const defaults: Record<string, string> = { range: "24h", env: "all", sort: "calls", q: "" };
+  const values: Record<string, string> = {
+    range: p.filters.range,
+    env: p.filters.env,
+    release: p.filters.release,
+    sort: p.sort,
+    q: p.q,
+    ...extra,
+  };
+  const defaults: Record<string, string> = { range: "24h", env: "all", release: "all", sort: "calls", q: "" };
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(values)) if (v && v !== defaults[k]) params.set(k, v);
   const qs = params.toString();

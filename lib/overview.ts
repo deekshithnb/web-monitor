@@ -1,6 +1,7 @@
-import { getStore, listEnvs } from "./db";
+import { getStore, listFilterOptions } from "./db";
 import { matchFilters, type Filters } from "./filters";
 import { THRESHOLDS, VITAL_NAMES, type VitalName } from "./insights";
+import { releaseIssueFilter } from "./issues";
 
 // The Overview page's data. Aggregations run in MongoDB so the page does not
 // load raw events; $percentile needs MongoDB 7.0 or later.
@@ -28,7 +29,7 @@ export async function getOverview(filters: Filters) {
     recentFailedNetwork,
     latestCls,
     latestLcp,
-    envs,
+    filterOptions,
     storage,
   ] = await Promise.all([
     s.events
@@ -98,7 +99,7 @@ export async function getOverview(filters: Filters) {
       .toArray(),
     s.events.findOne({ ...match, type: "vital", name: "CLS" }, { sort: { ts: -1 } }),
     s.events.findOne({ ...match, type: "vital", name: "LCP" }, { sort: { ts: -1 } }),
-    listEnvs(),
+    listFilterOptions(),
     getStorage(),
   ]);
 
@@ -117,7 +118,7 @@ export async function getOverview(filters: Filters) {
     ])
     .toArray();
 
-  const issueMatch = filters.env !== "all" ? { env: filters.env } : {};
+  const issueMatch = { ...(filters.env !== "all" ? { env: filters.env } : {}), ...(await releaseIssueFilter(filters)) };
   const [newIssues, openIssues, linkedIssues] = await Promise.all([
     s.issues.countDocuments({ ...issueMatch, firstSeen: { $gte: filters.from, $lte: filters.to } }),
     s.issues.countDocuments({ ...issueMatch, status: "open", lastSeen: { $gte: filters.from, $lte: filters.to } }),
@@ -175,7 +176,7 @@ export async function getOverview(filters: Filters) {
       lcp: (latestLcp?.data?.attribution as { target?: string; element?: string } | undefined)?.target ??
         (latestLcp?.data?.attribution as { element?: string } | undefined)?.element,
     },
-    envs,
+    filterOptions,
     storage,
   };
 }
@@ -188,8 +189,8 @@ export function rate(name: VitalName, value: number | null): Rating {
   return value <= good ? "good" : value <= poor ? "warn" : "poor";
 }
 
-// Free Atlas M0 clusters have 512 MB, shared by data and indexes. The
-// average per document is what the storage estimate in docs/lean-v1 needs.
+// Data and indexes together, as the database plan counts them. The average
+// per document is what storage estimates need.
 async function getStorage() {
   try {
     const s = await getStore();

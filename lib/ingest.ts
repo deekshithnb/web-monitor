@@ -7,7 +7,7 @@ import type { ErrorDoc, EventDoc, LogDoc, LogLevel, Source, SpanDoc } from "./ty
 // Turns ingest request bodies into stored documents. Two item formats are
 // accepted (docs/lean-v1/README.md §6):
 // - prototype items `{ type, appId, env, url, ts, data }`, sent by the current
-//   browser script and elementvape server code;
+//   browser script and the first server integration;
 // - lean v1 items `{ kind, ts, data }` inside `{ app, env, release, source, events }`.
 
 export const MAX_ITEMS = 500;
