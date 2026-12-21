@@ -60,6 +60,8 @@ export type IssueDoc = {
   lastRoute?: string;
   /** Set while resolved; a later occurrence reopens the issue. */
   resolvedAt?: Date;
+  /** Release of the occurrence that created the issue, for release health. */
+  firstRelease?: string;
   /** Server time the issue was created and last reopened, for alerts (browser clocks can be off). */
   createdAt?: Date;
   reopenedAt?: Date;
@@ -103,7 +105,7 @@ export type SourceMapDoc = {
 
 // Alerts (docs/toolkit T6)
 
-export type AlertKind = "new_issue" | "reopened_issue" | "error_spike" | "vital_regression" | "upstream_failing";
+export type AlertKind = "new_issue" | "reopened_issue" | "error_spike" | "vital_regression" | "upstream_failing" | "bad_release";
 
 export type AlertRuleDoc = {
   name: string;
@@ -126,6 +128,14 @@ export type AlertRuleDoc = {
     failurePercent?: number;
     minCalls?: number;
     callName?: string;
+    /** Bad release: sessions (or server requests) needed before judging a release. */
+    minSessions?: number;
+    /** Bad release: the error rate must also be at least this share, in percent. */
+    minRatePercent?: number;
+    /** Bad release: new issues that alone make a release bad; 0 = off. */
+    minNewIssues?: number;
+    /** Bad release: only releases that went live within this many hours. */
+    windowHours?: number;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -160,6 +170,30 @@ export type AlertEventDoc = {
   path?: string;
   firedAt: Date;
   deliveries: AlertDelivery[];
+};
+
+/**
+ * One release of one app in one environment. Created when data from the
+ * release first arrives (firstSeenAt) or when a pipeline reports the deploy
+ * (reportedAt, with commit details), whichever comes first.
+ */
+export type DeployDoc = {
+  app: string;
+  env: string;
+  release: string;
+  /** Server time the first item carrying this release arrived: when it went live for real traffic. */
+  firstSeenAt?: Date;
+  /** When a pipeline reported the deploy (POST /api/deploys, scripts/mark-deploy.mjs). */
+  reportedAt?: Date;
+  commit?: string;
+  branch?: string;
+  /** Link to the commit, pull request or pipeline run. */
+  url?: string;
+  deployedBy?: string;
+  /** Where it was deployed from, e.g. "amplify", "github-actions", "ec2". */
+  provider?: string;
+  notes?: string;
+  createdAt: Date;
 };
 
 /** Who changed what in the dashboard (docs/toolkit: activity log). */

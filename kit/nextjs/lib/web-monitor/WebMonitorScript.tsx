@@ -1,9 +1,10 @@
 import Script from "next/script";
+import { webMonitorSettings } from "./settings";
 
 // Web Monitor kit for Next.js: the browser script. Render it once, in the
-// root layout. It loads /api/web-monitor/monitor.js (rewritten to the
-// monitor in next.config) and sends through /api/web-monitor/ingest.
-// Nothing renders when NEXT_PUBLIC_WEB_MONITOR_APP_ID is empty.
+// root layout. It loads /api/web-monitor/monitor.js and sends through
+// /api/web-monitor/ingest, both routes of this site that the kit adds.
+// Nothing renders when WEB_MONITOR_APP_ID is empty.
 
 type Props = {
   /**
@@ -40,7 +41,7 @@ export function WebMonitorScript({
   traceOrigins,
   nonce,
 }: Props) {
-  const appId = process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID;
+  const { appId, env, release } = webMonitorSettings();
   if (!appId) return null;
   return (
     <Script
@@ -50,8 +51,8 @@ export function WebMonitorScript({
       nonce={nonce}
       data-endpoint="/api/web-monitor/ingest"
       data-app-id={appId}
-      data-env={process.env.NEXT_PUBLIC_WEB_MONITOR_ENV || process.env.NODE_ENV}
-      data-release={process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || undefined}
+      data-env={env}
+      data-release={release}
       data-consent={consent}
       data-sample-rate={sampleRate}
       data-ignore-errors={ignoreErrors}

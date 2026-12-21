@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { THRESHOLDS, VITAL_NAMES, type VitalName } from "../insights";
+import { RELEASE_DEFAULTS } from "../releases";
 import type { AlertKind, AlertRuleDoc, Source } from "../types";
 
 // Alert rule kinds, their settings and defaults, and reading the rule form.
@@ -25,6 +26,10 @@ export const KINDS: Record<AlertKind, { label: string; description: string }> = 
     label: "Failing upstream call",
     description: "Calls to another service fail more than a set share.",
   },
+  bad_release: {
+    label: "Bad release",
+    description: "A new release has a much higher error rate than the one before it, or brings many new issues.",
+  },
 };
 
 export const KIND_LIST = Object.keys(KINDS) as AlertKind[];
@@ -37,6 +42,7 @@ export const DEFAULT_PARAMS: Record<AlertKind, Params> = {
   error_spike: { windowMinutes: 5, minCount: 20, factor: 3 },
   vital_regression: { vital: "LCP", windowMinutes: 30, minSamples: 20, threshold: THRESHOLDS.LCP[1] },
   upstream_failing: { windowMinutes: 10, minCalls: 10, failurePercent: 20 },
+  bad_release: { ...RELEASE_DEFAULTS },
 };
 
 const DEFAULT_COOLDOWN: Record<AlertKind, number> = {
@@ -47,6 +53,8 @@ const DEFAULT_COOLDOWN: Record<AlertKind, number> = {
   error_spike: 30,
   vital_regression: 120,
   upstream_failing: 30,
+  // One alert per release; the key is the release, so a day covers it.
+  bad_release: 1440,
 };
 
 export function newRule(kind: AlertKind, overrides: Partial<AlertRuleDoc> = {}): AlertRuleDoc {
@@ -74,6 +82,7 @@ export function recommendedRules(env: string, channelIds: ObjectId[]) {
     newRule("error_spike", { env, channelIds }),
     newRule("vital_regression", { name: "Slow pages (LCP)", env, channelIds }),
     newRule("upstream_failing", { env, channelIds }),
+    newRule("bad_release", { env, channelIds }),
   ];
 }
 
@@ -94,6 +103,8 @@ export function describeRule(rule: Pick<AlertRuleDoc, "kind" | "params" | "sourc
       return `${p.vital} p75 over ${formatLimit(p.vital ?? "LCP", p.threshold ?? 0)} in ${p.windowMinutes} min (${p.minSamples}+ samples)`;
     case "upstream_failing":
       return `${p.callName ? `“${p.callName}”` : "Any upstream call"} fails ${p.failurePercent}%+ of ${p.minCalls}+ calls in ${p.windowMinutes} min`;
+    case "bad_release":
+      return `A release from the last ${p.windowHours} h has ${p.factor}× the previous error rate (and ${p.minRatePercent}%+), after ${p.minSessions}+ sessions${p.minNewIssues ? `, or ${p.minNewIssues}+ new issues` : ""}`;
   }
 }
 
@@ -140,6 +151,14 @@ export function parseRuleForm(form: FormData): RuleFormResult {
         threshold: vital === "CLS" ? threshold : Math.round(threshold * 1000),
         windowMinutes: intField(form, "windowMinutes", "Time window", 5, 1440),
         minSamples: intField(form, "minSamples", "Minimum samples", 1, 1_000_000),
+      };
+    } else if (kind === "bad_release") {
+      params = {
+        minSessions: intField(form, "minSessions", "Minimum sessions", 1, 1_000_000),
+        factor: intField(form, "factor", "Times the previous rate", 1, 100),
+        minRatePercent: intField(form, "minRatePercent", "Minimum error rate", 0, 100),
+        minNewIssues: intField(form, "minNewIssues", "New issues", 0, 10_000),
+        windowHours: intField(form, "windowHours", "Time window", 1, 720),
       };
     } else if (kind === "upstream_failing") {
       params = {

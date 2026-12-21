@@ -18,7 +18,8 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
 - A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#35-request-traces))
 - Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
-- Alerts: new issue, issue came back, error spike, slow pages and failing upstream calls, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
+- Releases and deploys: each release compared with the previous one, deploy markers on the charts, and a "bad release" alert; deploys are detected from the data and can be reported by any pipeline ([docs/deploys.md](docs/deploys.md))
+- Alerts: new issue, issue came back, error spike, slow pages, failing upstream calls and bad releases, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
 - Readable stack traces: minified browser stacks are shown with the original file, line, function and surrounding code once the build's source maps are uploaded
 
 **Server** (any backend that posts to the ingest endpoint):
@@ -132,15 +133,15 @@ CRON_SECRET=<openssl rand -hex 32>
 
 These go on the **site** you connect, not on the monitor ([Integrate a Site](#integrate-a-site-step-by-step)).
 
-**Next.js kit:**
+**Next.js kit** (the install command writes the first four to `.env.local`; sites set up with an earlier kit may use `NEXT_PUBLIC_WEB_MONITOR_APP_ID`, `_ENV` and `_RELEASE`, which still work):
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `WEB_MONITOR_URL` | Yes | The monitor's URL. Empty = monitoring off |
 | `WEB_MONITOR_KEY` | Yes | The monitor's `INGEST_KEY`. Server only: never prefix it with `NEXT_PUBLIC_` |
-| `NEXT_PUBLIC_WEB_MONITOR_APP_ID` | Yes | App id shown in the dashboard. Empty = no browser script |
-| `NEXT_PUBLIC_WEB_MONITOR_ENV` | Good to have | Environment, e.g. `production`; defaults to `NODE_ENV` |
-| `NEXT_PUBLIC_WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash; needed for the release filter and source maps. On Vercel it can come from `VERCEL_GIT_COMMIT_SHA` |
+| `WEB_MONITOR_APP_ID` | Yes | App id shown in the dashboard. Empty = no browser script |
+| `WEB_MONITOR_ENV` | Good to have | Environment, e.g. `production`; defaults to `NODE_ENV` |
+| `WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash; needed for the release filter and source maps. On Vercel it defaults to the deployed commit |
 | `WEB_MONITOR_TRACE_SAMPLE_RATE` | No (`1`) | Share of server requests traced, `0`–`1`, for busy sites |
 | `WEB_MONITOR_CAPTURE_CONSOLE` | No (`true`) | `false` = don't send server `console.warn` / `console.error` |
 
@@ -162,7 +163,7 @@ These go on the **site** you connect, not on the monitor ([Integrate a Site](#in
 | --- | --- | --- |
 | `WEB_MONITOR_URL` | Yes | The monitor's URL |
 | `WEB_MONITOR_SOURCEMAP_KEY` | Yes | The monitor's `SOURCEMAP_KEY` (not the ingest key) |
-| App id and release | Yes | Read from `NEXT_PUBLIC_WEB_MONITOR_APP_ID` / `WEB_MONITOR_APP_ID` and `NEXT_PUBLIC_WEB_MONITOR_RELEASE` / `WEB_MONITOR_RELEASE`, or passed as `--app` and `--release`. The release must match the one the browser reports |
+| App id and release | Yes | Read from `WEB_MONITOR_APP_ID` and `WEB_MONITOR_RELEASE` (or their `NEXT_PUBLIC_` forms; on Vercel the release defaults to the deployed commit), or passed as `--app` and `--release`. The release must match the one the browser reports |
 
 Sites that use only the script tag need no variables: the settings are `data-*` attributes on the tag, and the ingest key lives in the forwarding endpoint on your server ([Path B](#path-b-any-website-with-a-script-tag)).
 
@@ -195,9 +196,11 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
+| `/releases` | Every release compared with the one before it (share of sessions with an error, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
 | `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
+| `POST /api/deploys` | Deploy reports from pipelines (`scripts/mark-deploy.mjs`): commit, branch, author, link ([docs/deploys.md](docs/deploys.md#post-apideploys)) | `INGEST_KEY` |
 | `GET/POST /api/alerts/check` | Runs the alert checks, for schedulers ([docs/alerts.md](docs/alerts.md#how-checks-run)) | `CRON_SECRET` |
 | `PUT/GET/DELETE /api/sourcemaps?app=&release=[&path=]` | Uploads, lists or deletes a release's source maps (`kit/scripts/upload-sourcemaps.mjs`) | `SOURCEMAP_KEY` |
 | `/monitor/v2.js` | Browser script (`/monitor.js` serves the same file for sites connected before v2) | No |
@@ -284,7 +287,7 @@ The **app id** names the site in the dashboard. The **release** should change wi
 
 | Your site | Path | Time | What you get |
 | --- | --- | --- | --- |
-| Next.js (App Router) | [A](#path-a-nextjs-app-router) | ~15 min | Browser + server: errors, traces, logs, upstream calls, vitals, sessions |
+| Next.js (App Router) | [A](#path-a-nextjs-app-router) | ~5 min | Browser + server: errors, traces, logs, upstream calls, vitals, sessions |
 | Any other website: HTML, WordPress, Magento, React/Vue/Angular SPA | [B](#path-b-any-website-with-a-script-tag) | ~10 min | Browser: errors, vitals, failed requests, slow files, page views, sessions and clicks |
 | A Node.js backend (Express, Connect, `node:http`) | [C](#path-c-nodejs-backend) | ~10 min | Server: errors, traces, logs, upstream calls |
 | Another backend (PHP, Python, Java, Go…) | [D](#path-d-any-other-backend-over-http) | varies | Server errors and upstream calls over HTTP |
@@ -293,94 +296,51 @@ A site with a separate front end and back end uses two paths, for example **B** 
 
 #### Path A: Next.js (App Router)
 
-**A1. Copy the kit into your project.** From this repository:
+**A1. Run one command** from this repository, with your monitor's details:
 
 ```bash
-node kit/install.mjs nextjs ../my-shop
+node kit/install.mjs nextjs ../my-shop --url https://monitor.example.com --key <INGEST_KEY> --app my-shop
 ```
 
-It copies these files (into `src/` if your project has one) and never overwrites an existing file; it lists any it skipped so you can merge them by hand:
+That does the whole setup, and prints anything it could not do under **Still to do**:
+
+| It… | Details |
+| --- | --- |
+| Copies the kit files | Into `src/` when the project has one. Never overwrites a file; a file you already have with other content is listed for you to merge |
+| Installs three OpenTelemetry packages | With the project's package manager (npm, pnpm, yarn or bun) |
+| Writes `.env.local` | `WEB_MONITOR_URL`, `WEB_MONITOR_KEY`, `WEB_MONITOR_APP_ID`, `WEB_MONITOR_ENV`; only those not set yet. Makes sure git ignores the file |
+| Adds `<WebMonitorScript />` to the root layout | Just before `</body>`, with its import. Skipped with a note if the layout has an unusual shape |
+| Checks `proxy.ts` / `middleware.ts` and an existing `instrumentation.ts` | Tells you what to change; it never edits them |
+
+The flags are optional: without them the variables are added empty for you to fill in, which keeps the key out of your shell history. `--env production` sets the environment, and `--no-install`, `--no-env` and `--no-layout` skip a step. Running the command again is safe.
+
+The kit files it adds:
 
 | File | Purpose |
 | --- | --- |
 | `instrumentation.ts` | Starts the monitor and tracing when the server starts; reports request and render errors |
 | `lib/web-monitor/server.ts` | Sender, `log`, `traceUpstream`, `recordServerError`, server `console` capture |
 | `lib/web-monitor/tracing.ts` | OpenTelemetry tracing; continues the `traceparent` header the browser script adds |
+| `lib/web-monitor/settings.ts` | Reads the `WEB_MONITOR_*` settings |
 | `lib/web-monitor/WebMonitorScript.tsx` | The browser script tag |
 | `lib/web-monitor/TraceMeta.tsx` | Links browser errors on a page to the request that rendered it |
+| `app/api/web-monitor/monitor.js/route.ts` | Serves the browser script from your own domain |
 | `app/api/web-monitor/ingest/route.ts` | Forwards browser data to the monitor and adds the key |
 | `scripts/upload-sourcemaps.mjs` | Source map upload for the build pipeline ([Step 3](#step-3-readable-stack-traces-source-maps)) |
 
-**A2. Install the OpenTelemetry packages** in your project:
-
-```bash
-npm install @opentelemetry/api@^1.9.1 @opentelemetry/sdk-trace@^2.11.0 @opentelemetry/context-async-hooks@^2.11.0
-```
-
-**A3. Add the environment variables** (`.env.local` locally; your host's settings in production):
+**A2. Set the same variables on your host** for production (for example Vercel → **Settings → Environment Variables**):
 
 ```env
 WEB_MONITOR_URL=https://monitor.example.com   # empty = monitoring off
-WEB_MONITOR_KEY=<the monitor's INGEST_KEY>     # server only: never prefix with NEXT_PUBLIC_
-NEXT_PUBLIC_WEB_MONITOR_APP_ID=my-shop          # empty = no browser script
-NEXT_PUBLIC_WEB_MONITOR_ENV=production
-NEXT_PUBLIC_WEB_MONITOR_RELEASE=                # e.g. the commit hash; see below
-# Optional
-WEB_MONITOR_TRACE_SAMPLE_RATE=1                 # share of requests traced, 0–1
-WEB_MONITOR_CAPTURE_CONSOLE=true                # false = don't send server console.warn/error
+WEB_MONITOR_KEY=<the monitor's INGEST_KEY>     # server only; never prefix it with NEXT_PUBLIC_
+WEB_MONITOR_APP_ID=my-shop                      # empty = no browser script
+WEB_MONITOR_ENV=production                      # optional; defaults to NODE_ENV
+WEB_MONITOR_RELEASE=                            # optional; on Vercel it defaults to the deployed commit
 ```
 
-**A4. Update `next.config.ts`.** The rewrite serves the browser script from your own domain; the `env` block fills in the release automatically on Vercel. Merge with what you already have:
+That's the setup. Deploy, and the site reports browser data, server errors, request traces and logs. The steps below are optional.
 
-```ts
-import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
-  // Readable browser stack traces (Step 3). Remove if you don't upload maps.
-  productionBrowserSourceMaps: true,
-  env: {
-    NEXT_PUBLIC_WEB_MONITOR_RELEASE:
-      process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "",
-  },
-  async rewrites() {
-    const webMonitorUrl = process.env.WEB_MONITOR_URL?.trim();
-    if (!webMonitorUrl) return [];
-    return [
-      { source: "/api/web-monitor/monitor.js", destination: `${webMonitorUrl.replace(/\/$/, "")}/monitor/v2.js` },
-    ];
-  },
-};
-
-export default nextConfig;
-```
-
-**A5. Let the monitor's routes through `proxy.ts` / `middleware.ts`** if you have one that requires login or rewrites `/api/*`:
-
-```ts
-export const config = {
-  // Skip the web monitor's script and ingest routes, plus static files.
-  matcher: ["/((?!api/web-monitor|_next/static|_next/image|favicon.ico).*)"],
-};
-```
-
-**A6. Add the browser script to the root layout** (`app/layout.tsx`), once, inside `<body>`:
-
-```tsx
-import { WebMonitorScript } from "@/lib/web-monitor/WebMonitorScript";
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <body>
-        {children}
-        <WebMonitorScript />
-      </body>
-    </html>
-  );
-}
-```
-
-Useful props, all optional:
+**A3. Script options (optional).** Pass props to `<WebMonitorScript />` in the root layout:
 
 ```tsx
 <WebMonitorScript
@@ -393,7 +353,9 @@ Useful props, all optional:
 />
 ```
 
-**A7. Link page errors to the server request (optional).** In pages whose browser errors you want to trace back to the request that rendered them:
+On a consent banner, call `window.WebMonitor?.setConsent(true)` when the visitor accepts and `setConsent(false)` when they decline.
+
+**A4. Link page errors to the server request (optional).** In pages whose browser errors you want to trace back to the request that rendered them:
 
 ```tsx
 import { Suspense } from "react";
@@ -413,7 +375,7 @@ export default function ProductPage() {
 
 `TraceMeta` makes that part of the page render per request, so leave it out of pages you want fully static. The page's later `fetch` and XHR calls are linked automatically: the script adds a `traceparent` header to same-origin requests, and the kit continues that trace.
 
-**A8. Instrument your own code.** Uncaught request and render errors are reported without any code. Add these where they help:
+**A5. Instrument your own code (optional).** Uncaught request and render errors are reported without any code. Add these where they help:
 
 ```ts
 import { log, recordServerError, traceUpstream } from "@/lib/web-monitor/server";
@@ -440,7 +402,7 @@ try {
 }
 ```
 
-On a consent banner, call `window.WebMonitor?.setConsent(true)` when the visitor accepts and `setConsent(false)` when they decline.
+**Sites set up with an earlier kit** keep working: the `NEXT_PUBLIC_WEB_MONITOR_*` variables are still read, and the `next.config.ts` rewrite to `/api/web-monitor/monitor.js` can stay (the new route takes over the same path) or be removed. To update, run the install command again: it adds the new files and lists the changed ones to merge.
 
 #### Path B: Any website with a script tag
 
@@ -647,7 +609,7 @@ Production JavaScript is minified, so browser stacks read like `a1b2.js:1:3070`.
 
 1. **On the monitor**, set `SOURCEMAP_KEY` (`openssl rand -hex 32`).
 2. **Make the build write maps:** Next.js `productionBrowserSourceMaps: true`; Vite `build: { sourcemap: "hidden" }`; webpack `devtool: "hidden-source-map"`.
-3. **Use the same release** in the build's upload and in the browser script (`NEXT_PUBLIC_WEB_MONITOR_RELEASE` or `data-release`).
+3. **Use the same release** in the build's upload and in the browser script (`WEB_MONITOR_RELEASE` or `data-release`; on Vercel the kit and the upload both use the deployed commit by default).
 4. **Upload after every build** with the script the kit copied into `scripts/` (`node kit/install.mjs scripts ../my-site` copies only that):
 
 ```bash
@@ -669,8 +631,8 @@ The script reads `WEB_MONITOR_URL`, `WEB_MONITOR_SOURCEMAP_KEY` (the monitor's `
   env:
     WEB_MONITOR_URL: ${{ vars.WEB_MONITOR_URL }}
     WEB_MONITOR_SOURCEMAP_KEY: ${{ secrets.WEB_MONITOR_SOURCEMAP_KEY }}
-    NEXT_PUBLIC_WEB_MONITOR_APP_ID: my-shop
-    NEXT_PUBLIC_WEB_MONITOR_RELEASE: ${{ github.sha }}
+    WEB_MONITOR_APP_ID: my-shop
+    WEB_MONITOR_RELEASE: ${{ github.sha }}
 ```
 
 A failed upload only warns, so a monitor outage never blocks a deploy (`--strict` fails the build instead). More in the [kit README](kit/README.md#source-maps).
@@ -681,6 +643,8 @@ A failed upload only warns, so a monitor outage never blocks a deploy (`--strict
 2. Add a channel: **Slack** (an incoming webhook URL), **Email** (set `SMTP_URL` and `ALERT_EMAIL_FROM` on the monitor first) or **Webhook**. Click **Test**.
 3. Click **Add recommended rules**: new issue, issue came back, error spike, slow pages and failing upstream call.
 4. Set `MONITOR_URL` on the monitor so messages link to the dashboard. On Vercel, also set `CRON_SECRET` and schedule `/api/alerts/check` ([alerts guide](docs/alerts.md#how-checks-run)).
+
+**Deploys.** Report the release the same way everywhere (the commit's first 12 characters is the default on Vercel and Amplify), and add `node scripts/mark-deploy.mjs` at the end of the deploy pipeline. The **Releases** page then compares each release with the previous one, Metrics charts mark each deploy, and the **Bad release** rule alerts on a release with a much higher error rate. Setups for AWS Amplify, GitHub Actions, EC2, Docker and others: [docs/deploys.md](docs/deploys.md).
 
 ### Step 5. Team access
 
@@ -707,8 +671,8 @@ A failed upload only warns, so a monitor outage never blocks a deploy (`--strict
 | --- | --- |
 | No ingest request in the Network tab | Consent not given (`data-consent="required"`), the app id is empty, the tag is missing, or the visit was sampled out |
 | Ingest answers `204` but the dashboard stays empty | The forwarding endpoint sends a wrong or no key (it hides the monitor's `401` on purpose); check `WEB_MONITOR_KEY` / `X-Web-Monitor-Key` |
-| `monitor.js` returns 404 | `WEB_MONITOR_URL` is empty or not the bare monitor URL |
-| Script blocked in the console (CSP) | Serve the script from your domain (Nginx setup, Next.js rewrite) or add the monitor URL to `script-src` |
+| The script URL returns `503`, `404` or a "Web Monitor is off" comment | `WEB_MONITOR_URL` is empty, is not the bare monitor URL, or the monitor cannot be reached from your server |
+| Script blocked in the console (CSP) | Serve the script from your domain (Nginx setup; the Next.js kit does this) or add the monitor URL to `script-src` |
 | Browser data arrives, server data does not | Server variables are missing at runtime, or `instrumentation.ts` is not next to `app/` |
 | Stacks stay minified | Maps not uploaded for that release, a different release in the upload, or a wrong `--url-prefix` |
 | Errors from one bug are split into many issues | The route sent is the real path (`/orders/123`), not the pattern (`/orders/:id`) |
@@ -726,6 +690,8 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 │   ├── sessions/             # Sessions list and session timeline
 │   ├── alerts/               # Alert rules, channels, history; settings actions
 │   ├── activity/             # Activity log (who changed what)
+│   ├── releases/             # Release health list and release detail
+│   ├── api/deploys/route.ts  # Deploy reports from pipelines
 │   ├── api/alerts/check/route.ts  # Alert checks for schedulers
 │   ├── traces/               # Traces list and trace timeline
 │   ├── logs/                 # Logs list
@@ -753,6 +719,8 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 │   ├── sourcemap-storage.ts  # Map files in MongoDB GridFS or S3
 │   ├── scrub.ts              # Personal-data scrubbing
 │   ├── audit.ts              # Activity log writes and queries
+│   ├── deploys.ts            # Deploys: first-seen detection at ingest, pipeline reports
+│   ├── releases.ts           # Release stats and comparison (Releases page and bad-release alert)
 │   └── auth.ts, session.ts, secrets.ts  # Session cookie (role and name), admin checks, secret comparison
 ├── components/               # Sidebar (collapsible; state kept in a cookie), page header, filter bar, tables, bar chart, vital cards
 │   └── charts/               # Metrics panels: time series (client), gauges, stats, bar gauges, auto-refresh

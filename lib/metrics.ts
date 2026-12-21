@@ -1,4 +1,5 @@
 import { getStore } from "./db";
+import { deploysBetween, liveAt } from "./deploys";
 import { matchFilters, RANGES, type Filters, type RangeKey } from "./filters";
 import { VITAL_NAMES, type VitalName } from "./insights";
 import { slowFiles } from "./performance";
@@ -236,10 +237,15 @@ export async function getMetrics(filters: Filters) {
   );
   const pageViews = series("Page views", viewRows.map((r) => ({ t: r._id, v: r.n })));
   const sum = (x: Series) => x.values.reduce<number>((a, v) => a + (v ?? 0), 0);
+  // With a release filter, only that release's deploy is marked.
+  const deploys = (await deploysBetween(filters.from, filters.to, filters.env)).filter(
+    (d) => filters.release === "all" || d.release === filters.release,
+  );
 
   return {
     times,
     stepMs: step,
+    deploys: deploys.map((d) => ({ t: liveAt(d)!.getTime(), app: d.app, env: d.env, release: d.release, commit: d.commit, deployedBy: d.deployedBy })),
     errors,
     traffic: [
       pageViews,

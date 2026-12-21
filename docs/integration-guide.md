@@ -36,14 +36,11 @@ Choose for your app:
 
 ## 2. Next.js (App Router)
 
-Use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 15 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
+Use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 5 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
 
-1. Copy the files: `node kit/install.mjs nextjs ../my-shop` (never overwrites a file).
-2. Install three OpenTelemetry packages.
-3. Set the environment variables (`WEB_MONITOR_URL`, `WEB_MONITOR_KEY`, `NEXT_PUBLIC_WEB_MONITOR_APP_ID`, …).
-4. Add a rewrite to `next.config.ts` so the browser script is served from your domain.
-5. Render `<WebMonitorScript />` once in the root layout.
-6. Optionally render `<TraceMeta />` in per-request pages.
+1. Run `node kit/install.mjs nextjs ../my-shop --url <monitor URL> --key <ingest key> --app my-shop`. It copies the files (never overwriting one), installs three OpenTelemetry packages, writes `.env.local`, adds `<WebMonitorScript />` to the root layout, and lists anything left to do.
+2. Set `WEB_MONITOR_URL`, `WEB_MONITOR_KEY` and `WEB_MONITOR_APP_ID` on your host for production.
+3. Optionally render `<TraceMeta />` in per-request pages.
 
 Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/server.ts` in your code.
 
@@ -222,12 +219,12 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 
 | Symptom | Likely cause |
 | --- | --- |
-| Nothing in the browser Network tab | The visitor has not allowed analytics, `NEXT_PUBLIC_WEB_MONITOR_APP_ID` is empty, or the script was added with a plain `<script>` tag in a client component |
-| `monitor.js` returns 404 | `WEB_MONITOR_URL` is empty or ends with `/monitor.js`; it must be the bare monitor URL |
+| Nothing in the browser Network tab | The visitor has not allowed analytics, `WEB_MONITOR_APP_ID` is empty, or the script was added with a plain `<script>` tag in a client component |
+| `/api/web-monitor/monitor.js` returns `503`, `404` or a "Web Monitor is off" comment | `WEB_MONITOR_URL` is empty, is not the bare monitor URL, or the monitor cannot be reached from your server |
 | An expected browser error is missing | It matches a `data-ignore-errors` or `data-ignore-urls` rule or a built-in filter (§3.1), the page load was sampled out (`data-error-sample-rate`), the message already appeared 5 times on that page, or consent is still pending |
 | Few or no page views from test tools | Headless browsers and page-speed tools are skipped; add `data-ignore-bots="false"` while testing with them |
 | Browser stacks stay minified | No maps uploaded for that release, the release in the upload differs from the one the browser script reports, or `--url-prefix` does not match the URL path the scripts are served at (compare a stack frame's path with `upload-sourcemaps --dry-run`) |
-| Browser errors have no **Open the request trace** link | The page has no `traceparent` meta tag (`<TraceMeta />`, kit step 6), the request was not sampled, or the error happened after a client-side route change |
+| Browser errors have no **Open the request trace** link | The page has no `traceparent` meta tag (`<TraceMeta />`, kit step 3), the request was not sampled, or the error happened after a client-side route change |
 | Ingest requests succeed but the dashboard stays empty | The forwarding route sends no key or a wrong one (the monitor answers `401`, which the route hides on purpose). Check `WEB_MONITOR_KEY` on the server |
 | Browser data arrives, server data does not | Server environment variables are missing at runtime (see Amplify in §2.1), or `instrumentation.ts` is not next to `app/` (the project root, or `src/` when the app uses one) |
 | CSP errors in the browser console | The script or endpoint is not on your own domain; use the forwarding setup or add the monitor URL to the CSP |

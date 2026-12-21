@@ -11,10 +11,11 @@ The monitor can tell you when something breaks: in Slack, by email, or by callin
 | **Error spike** | Errors in a short window reach a minimum and a multiple of the usual rate (the hour before) | 20+ errors in 5 min and 3× usual; at most every 30 min |
 | **Slow pages** | A web vital's p75 over a window is worse than a limit, with enough samples | LCP p75 over 4 s in 30 min, 20+ samples; at most every 2 h |
 | **Failing upstream call** | A call to another service fails more than a share of the time (one named call, or any) | 20%+ of 10+ calls in 10 min; at most every 30 min |
+| **Bad release** | A release that went live recently has a much higher error rate than the release before it, or brings many new issues ([how releases are judged](deploys.md#how-a-release-is-judged)) | 2× the previous share of sessions with an error and 1%+, after 50+ sessions, or 5+ new issues; releases from the last 24 h; once per release |
 
 Each rule can be limited to one environment (for example `production`) and, for issues and spikes, to browser or server errors. The **cooldown** stops a second alert for the same subject (the same issue, vital or call) within that time. More than 5 new issues found in one check are sent as one summary message.
 
-On an empty Alerts page, **Add recommended rules** creates all five with the defaults above and attaches every channel.
+On an empty Alerts page, **Add recommended rules** creates all six with the defaults above and attaches every channel.
 
 ## Channels
 
