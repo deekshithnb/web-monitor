@@ -20,6 +20,7 @@
  */
 
 import { isSpanContextValid, SpanKind, SpanStatusCode, trace, TraceFlags } from "@opentelemetry/api";
+import { webMonitorSettings } from "./settings";
 
 type ServerEventType = "server-error" | "server-span" | "server-log";
 
@@ -48,15 +49,9 @@ const state = (globalStore.__webMonitor ??= { started: false, queue: [] });
 export type WebMonitorConfig = NonNullable<ReturnType<typeof readWebMonitorConfig>>;
 
 export function readWebMonitorConfig() {
-  const base = process.env.WEB_MONITOR_URL?.trim();
-  if (!base) return null;
-  return {
-    endpoint: `${base.replace(/\/$/, "")}/ingest`,
-    key: process.env.WEB_MONITOR_KEY,
-    appId: process.env.NEXT_PUBLIC_WEB_MONITOR_APP_ID || "unknown",
-    env: process.env.NEXT_PUBLIC_WEB_MONITOR_ENV || process.env.NODE_ENV,
-    release: process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || undefined,
-  };
+  const { url, key, appId, env, release } = webMonitorSettings();
+  if (!url) return null;
+  return { endpoint: `${url}/ingest`, key, appId: appId || "unknown", env, release };
 }
 
 function enqueue(type: ServerEventType, url: string | undefined, data: Record<string, unknown>) {

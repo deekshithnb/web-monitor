@@ -14,6 +14,7 @@ import { NAV, SIDEBAR_COOKIE } from "./nav";
 const ICONS: Record<string, React.ReactNode> = {
   overview: <path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" />,
   metrics: <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
+  releases: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" />,
   issues: <path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" />,
   sessions: (
     <>

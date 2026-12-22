@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { scrubText, scrubValue, stripQuery, stripUrlQueries } from "./scrub";
 import { getStore } from "./db";
+import { recordReleasesSeen } from "./deploys";
 import { errorTitle } from "./format";
 import type { ErrorDoc, EventDoc, LogDoc, LogLevel, Source, SpanDoc } from "./types";
 
@@ -325,6 +326,13 @@ export async function writeBatch(batch: Batch) {
     writes.push(s.errors.insertMany(batch.errors, { ordered: false }));
     writes.push(s.issues.bulkWrite(batch.errors.map(issueUpsert), { ordered: false }));
   }
+  // Marks when each release first reached the monitor (deploy markers, release
+  // health). A failure here must not fail the batch, or senders would retry it.
+  writes.push(
+    recordReleasesSeen([...batch.events, ...batch.errors, ...batch.spans, ...batch.logs]).catch((err) =>
+      console.error("Failed to record release:", err instanceof Error ? err.message : err),
+    ),
+  );
   await Promise.all(writes);
 }
 
@@ -351,6 +359,10 @@ function issueUpsert(e: ErrorDoc) {
             firstSeen: { $min: [{ $ifNull: ["$firstSeen", e.ts] }, e.ts] },
             count: { $add: [{ $ifNull: ["$count", 0] }, 1] },
             lastRelease: latest(e.release, "lastRelease"),
+            // Set only when this occurrence creates the issue (no firstSeen yet).
+            firstRelease: {
+              $cond: [{ $eq: [{ $type: "$firstSeen" }, "missing"] }, e.release === undefined ? "$$REMOVE" : { $literal: e.release }, "$firstRelease"],
+            },
             lastRoute: latest(e.route, "lastRoute"),
             lastSeen: { $max: [{ $ifNull: ["$lastSeen", e.ts] }, e.ts] },
             status: { $cond: [reopen, "open", { $ifNull: ["$status", "open"] }] },

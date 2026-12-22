@@ -1708,3 +1708,54 @@ a.panel-stat:hover {
     display: block;
   }
 }
+
+/* Releases */
+
+.delta-up {
+  color: var(--poor);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.delta-down {
+  color: var(--good);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.release-reasons {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--poor);
+}
+
+/* Deploy markers on time series */
+
+.ts-marker line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+
+.ts-marker path {
+  fill: var(--accent);
+}
+
+.ts-key.marker {
+  border-top: 2px dashed var(--accent);
+}
+
+.deploy-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.deploy-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}

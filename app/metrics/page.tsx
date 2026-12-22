@@ -6,9 +6,10 @@ import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { filterParams, firstParam, parseFilters, type Filters } from "@/lib/filters";
-import { formatBytes, formatCount } from "@/lib/format";
+import { formatBytes, formatCount, formatTime } from "@/lib/format";
 import { THRESHOLDS, VITAL_NAMES, type VitalName } from "@/lib/insights";
 import { getMetrics, type Metrics, type Series } from "@/lib/metrics";
+import { releaseHref } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Metrics" };
@@ -56,7 +57,9 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
     const q = params.toString();
     return q ? `${path}?${q}` : path;
   };
-  const chart = { times: d.times, stepMs: d.stepMs };
+  // Every time series marks the deploys in the range.
+  const markers = d.deploys.map((x) => ({ t: x.t, label: `${x.release}${new Set(d.deploys.map((y) => y.app)).size > 1 ? ` (${x.app})` : ""}` }));
+  const chart = { times: d.times, stepMs: d.stepMs, markers };
   const vitalThresholds = (name: VitalName) => {
     const [good, poor] = THRESHOLDS[name];
     return [
@@ -216,6 +219,26 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
       </Panel>
       <Panel span={4} title="Errors by browser">
         <BarGauge rows={d.browsers.map((b) => ({ label: b.name, value: b.count }))} empty="No browser errors in this range." />
+      </Panel>
+      <Panel span={12} title="Deploys" info="Releases that went live in this range; dashed lines on the charts">
+        {d.deploys.length ? (
+          <ul className="deploy-list">
+            {[...d.deploys].reverse().map((x) => (
+              <li key={`${x.app}|${x.env}|${x.release}`}>
+                <Link href={releaseHref(x)} className="issue-title">
+                  {x.release}
+                </Link>
+                <span className="muted">
+                  {[x.app, x.env, formatTime(new Date(x.t)), x.commit?.slice(0, 8), x.deployedBy ? `by ${x.deployedBy}` : undefined]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="empty">No deploys in this range.</p>
+        )}
       </Panel>
       <Panel span={12} title="Slowest files (p75)" info="Images, stylesheets, scripts and fonts that took over 1 s or were over 500 KB">
         <BarGauge

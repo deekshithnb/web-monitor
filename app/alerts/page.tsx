@@ -122,7 +122,7 @@ function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; 
           </div>
         ) : (
           <div className="empty">
-            <p>No alert rules yet. Start with the recommended set: new issue, issue came back, error spike, slow pages and failing upstream call.</p>
+            <p>No alert rules yet. Start with the recommended set: new issue, issue came back, error spike, slow pages, failing upstream call and bad release.</p>
             {editable ? (
               <form action={addRecommendedRulesAction} className="filters">
                 <label>

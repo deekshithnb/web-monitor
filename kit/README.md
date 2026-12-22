@@ -6,14 +6,14 @@ Files you copy into your own project so its server reports errors, request trace
 | --- | --- | --- |
 | Next.js (App Router, Node.js runtime) | [`nextjs/`](nextjs) | Browser script, server errors, request traces (via OpenTelemetry), logs, upstream calls, browser-error-to-trace link |
 | Node.js server (Express, Connect, `node:http`) | [`node/`](node) | Server errors, request traces, logs, upstream calls, browser-error-to-trace link. No dependencies |
-| Any site's build pipeline | [`scripts/`](scripts) | Source map upload, for readable browser stack traces ([below](#source-maps)) |
+| Any site's build pipeline | [`scripts/`](scripts) | Source map upload, for readable browser stack traces ([below](#source-maps)); deploy reports for release health ([below](#deploy-reports)) |
 
 Before you start you need a running monitor ([deploy guide](../docs/deploy.md)), its URL, and its `INGEST_KEY`.
 
 Copy the files with the install script (it never overwrites a file; it lists the ones that already exist so you can merge them by hand):
 
 ```bash
-node kit/install.mjs nextjs ../my-shop
+node kit/install.mjs nextjs ../my-shop --url https://monitor.example.com --key <INGEST_KEY> --app my-shop
 node kit/install.mjs node ../my-api lib
 node kit/install.mjs scripts ../my-site      # only the source map upload script
 ```
@@ -22,75 +22,58 @@ The files are yours after copying: change them as you like. When the monitor get
 
 ## Next.js
 
-About 15 minutes. Tested with Next.js 16 (with a `src/` folder and `cacheComponents`); the install script also handles projects without `src/`. Imports below use the `@/` alias that `create-next-app` sets up; use relative paths if your project has none.
+About 5 minutes. Tested with Next.js 16 (with a `src/` folder and `cacheComponents`, and without them). Imports below use the `@/` alias that `create-next-app` sets up; use relative paths if your project has none.
 
-### 1. Copy the files
+### 1. Run the install command
 
 ```bash
-node kit/install.mjs nextjs ../my-shop
+node kit/install.mjs nextjs ../my-shop --url https://monitor.example.com --key <INGEST_KEY> --app my-shop
 ```
+
+It does the whole setup and lists anything it could not do under **Still to do**:
+
+- **Copies the kit files** (into `src/` when the project has one). It never overwrites a file: a file you already have with different content is listed for you to merge; files identical to the kit's are skipped quietly, so running it again is safe.
+- **Installs** `@opentelemetry/api`, `@opentelemetry/sdk-trace` and `@opentelemetry/context-async-hooks` with the project's package manager (npm, pnpm, yarn or bun). Next.js creates the request, render and `fetch` spans itself once a tracer is registered.
+- **Writes `.env.local`** with `WEB_MONITOR_URL`, `WEB_MONITOR_KEY`, `WEB_MONITOR_APP_ID` and `WEB_MONITOR_ENV`, only those not set yet, and makes sure git ignores the file. Without `--url`, `--key` and `--app` they are added empty for you to fill in, which keeps the key out of your shell history.
+- **Adds `<WebMonitorScript />`** just before `</body>` in the root layout, with its import. If the layout has an unusual shape it leaves it and tells you.
+- **Checks** `proxy.ts` / `middleware.ts` (they must let `/api/web-monitor/*` through when they require sign-in or rewrite `/api/*`) and an existing `instrumentation.ts` (merge the kit's `register()` and `onRequestError` into it). It never edits these.
+
+Other flags: `--env production`, and `--no-install`, `--no-env`, `--no-layout` to skip a step.
 
 | File | Purpose |
 | --- | --- |
 | `instrumentation.ts` | Starts the monitor and tracing; reports request and render errors |
 | `lib/web-monitor/server.ts` | Sender, `recordServerError`, `log`, `traceUpstream`, `currentTraceparent` |
-| `lib/web-monitor/tracing.ts` | Registers OpenTelemetry and sends request traces |
+| `lib/web-monitor/tracing.ts` | Registers OpenTelemetry, continues incoming `traceparent` headers, sends request traces |
+| `lib/web-monitor/settings.ts` | Reads the `WEB_MONITOR_*` settings |
 | `lib/web-monitor/WebMonitorScript.tsx` | The browser script tag |
 | `lib/web-monitor/TraceMeta.tsx` | Links browser errors on a page to the request that rendered it |
+| `app/api/web-monitor/monitor.js/route.ts` | Serves the browser script from your domain (fetched from the monitor, kept 5 minutes) |
 | `app/api/web-monitor/ingest/route.ts` | Forwards browser data to the monitor and adds the key |
 
-If the project already has `instrumentation.ts`, add the kit's `register()` and `onRequestError` code to it.
+### 2. Set the variables on your host
 
-### 2. Install the OpenTelemetry packages
-
-```bash
-npm install @opentelemetry/api@^1.9.1 @opentelemetry/sdk-trace@^2.11.0 @opentelemetry/context-async-hooks@^2.11.0
-```
-
-Next.js creates the request, render and `fetch` spans itself once a tracer is registered; `tracing.ts` registers one.
-
-### 3. Environment variables
+The same values as in `.env.local`, for production:
 
 ```env
 WEB_MONITOR_URL=https://monitor.example.com       # empty = monitoring off
 WEB_MONITOR_KEY=                                  # the monitor's INGEST_KEY; server only
-NEXT_PUBLIC_WEB_MONITOR_APP_ID=my-shop            # empty = no browser script
-NEXT_PUBLIC_WEB_MONITOR_ENV=production            # defaults to NODE_ENV
-NEXT_PUBLIC_WEB_MONITOR_RELEASE=                  # optional, e.g. a commit hash
+WEB_MONITOR_APP_ID=my-shop                        # empty = no browser script
+WEB_MONITOR_ENV=production                        # optional; defaults to NODE_ENV
+WEB_MONITOR_RELEASE=                              # optional; on Vercel defaults to the deployed commit
 WEB_MONITOR_TRACE_SAMPLE_RATE=                    # optional, 0–1 share of requests traced; default 1
 WEB_MONITOR_CAPTURE_CONSOLE=                      # optional; false = don't send server console.warn/error
 ```
 
-`WEB_MONITOR_KEY` must not start with `NEXT_PUBLIC_`, or Next.js puts it in the browser bundle.
+`WEB_MONITOR_KEY` must not start with `NEXT_PUBLIC_`, or Next.js puts it in the browser bundle. The settings are read on the server, so the app id, environment and release need no `NEXT_PUBLIC_` prefix either; the `NEXT_PUBLIC_WEB_MONITOR_*` names of earlier kit versions still work.
 
-### 4. Serve the browser script from your domain
+That's the setup. The steps below are optional.
 
-In `next.config.ts`, add this rewrite (merge it with any rewrites you already have):
+**Script options.** `<WebMonitorScript />` takes `consent`, `sampleRate`, `ignoreErrors`, `ignoreUrls`, `sessions`, `clickText`, `traceRequests`, `traceOrigins` and `nonce` (see [script settings](../docs/integration-guide.md#31-script-settings)). With a consent banner, either render it only after the visitor accepts, or render `<WebMonitorScript consent="required" />` always and call `window.WebMonitor?.setConsent(true)` when they accept.
 
-```ts
-async rewrites() {
-  const webMonitorUrl = process.env.WEB_MONITOR_URL?.trim();
-  if (!webMonitorUrl) return [];
-  return [
-    { source: "/api/web-monitor/monitor.js", destination: `${webMonitorUrl.replace(/\/$/, "")}/monitor/v2.js` },
-  ];
-},
-```
+**Earlier kit versions** used a rewrite in `next.config.ts` for `/api/web-monitor/monitor.js`. It can stay (the new route takes over the same path) or be removed.
 
-If `proxy.ts` (or `middleware.ts`) requires login or rewrites `/api/*`, let `/api/web-monitor/*` through unchanged.
-
-### 5. Add the script to the root layout
-
-```tsx
-import { WebMonitorScript } from "@/lib/web-monitor/WebMonitorScript";
-
-// inside <body>, once:
-<WebMonitorScript />
-```
-
-With a consent banner, either render it only after the visitor accepts, or render `<WebMonitorScript consent="required" />` always and call `window.WebMonitor?.setConsent(true)` when they accept. Other props: `sampleRate`, `ignoreErrors`, `ignoreUrls`, `sessions`, `clickText`, `nonce` (see [script settings](../docs/integration-guide.md#31-script-settings)).
-
-### 6. Link browser errors to the server trace (optional)
+### 3. Link browser errors to the server trace (optional)
 
 In pages whose errors you want to trace back to the server request:
 
@@ -112,7 +95,7 @@ export default function ProductPage() {
 
 A browser error on that page then shows **Open the request trace** in the monitor. Requests the page makes later need nothing extra: the browser script adds a `traceparent` header to the site's own `fetch` and XHR calls, and the kit continues that trace (see the [integration guide](../docs/integration-guide.md#35-request-traces)). `TraceMeta` reads the current request (`connection()`), so that part of the page renders per request; with `cacheComponents` the `<Suspense>` is required, and without it the whole page becomes dynamic. Leave it out of pages you want fully static.
 
-### 7. Use it in your code
+### 4. Use it in your code
 
 ```ts
 import { log, recordServerError, traceUpstream } from "@/lib/web-monitor/server";
@@ -140,7 +123,7 @@ try {
 
 Keep log messages short and put values in the second argument. The monitor removes emails, card numbers, tokens and URL query strings before storing anything.
 
-### 8. Check it
+### 5. Check it
 
 Run the app, open two or three pages, then open the monitor:
 
@@ -247,14 +230,7 @@ Production JavaScript is minified, so a browser error's stack reads like `0ftn6x
 | Vite | `build: { sourcemap: "hidden" }` in `vite.config.ts` (maps without a link from the script) |
 | webpack | `devtool: "hidden-source-map"` |
 
-**3. Give every build a release**, the same value in the browser script and the upload: for example the commit hash in `NEXT_PUBLIC_WEB_MONITOR_RELEASE` (Next.js kit) or `data-release` (script tag). On Vercel, add this to `next.config.ts` so it is set automatically:
-
-```ts
-env: {
-  NEXT_PUBLIC_WEB_MONITOR_RELEASE:
-    process.env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12),
-},
-```
+**3. Give every build a release**, the same value in the browser script and the upload: for example the commit hash in `WEB_MONITOR_RELEASE` (Next.js kit) or `data-release` (script tag). On Vercel, the Next.js kit and the upload script both default to the deployed commit, so there is nothing to set.
 
 **4. Upload after the build**, in the same pipeline. The install script copied `scripts/upload-sourcemaps.mjs` into your project (or copy it with `node kit/install.mjs scripts ../my-site`):
 
@@ -277,6 +253,16 @@ A failed upload only prints a warning, so a monitor outage never stops a deploy;
 - Maps contain your source code. They are only shown to people who can sign in to the dashboard.
 - On Vercel, a request body is limited to 4.5 MB, so one gzipped map larger than that cannot be uploaded to a monitor hosted there. Very large bundles are better split, or the monitor hosted elsewhere (Docker).
 - Server stacks (Next.js server, Node.js) are not minified and are shown as they are.
+
+## Deploy reports
+
+`scripts/mark-deploy.mjs` (copied with every install) tells the monitor about a deploy: commit, branch, author and a link, detected on GitHub Actions, AWS Amplify, AWS CodeBuild, GitLab, Bitbucket and Vercel. Run it at the end of the deploy:
+
+```bash
+node scripts/mark-deploy.mjs
+```
+
+It reads `WEB_MONITOR_URL`, `WEB_MONITOR_KEY` (the monitor's `INGEST_KEY`), the app id, the environment and the release (default: the commit's first 12 characters, the same default as the Next.js kit and the source map upload). A failed report only warns. Setups for Amplify, GitHub Actions, EC2, Docker and others, and how releases are compared: [docs/deploys.md](../docs/deploys.md).
 
 ## What gets sent
 

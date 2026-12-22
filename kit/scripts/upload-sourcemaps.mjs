@@ -10,7 +10,7 @@
  *   --url <monitor URL>          WEB_MONITOR_URL
  *   --key <source map key>       WEB_MONITOR_SOURCEMAP_KEY (the monitor's SOURCEMAP_KEY)
  *   --app <app id>               WEB_MONITOR_APP_ID or NEXT_PUBLIC_WEB_MONITOR_APP_ID
- *   --release <release>          WEB_MONITOR_RELEASE or NEXT_PUBLIC_WEB_MONITOR_RELEASE
+ *   --release <release>          WEB_MONITOR_RELEASE, NEXT_PUBLIC_WEB_MONITOR_RELEASE, or the Vercel commit
  *   --dir <folder>               build output that holds the .js files and their maps
  *   --url-prefix <path>          URL path the folder is served at ("/_next/static" for .next/static, "/" for dist/)
  *   --delete                     remove the .map files after uploading, so they are not public
@@ -44,11 +44,14 @@ function parseArgs(argv) {
 
 const opts = parseArgs(process.argv.slice(2));
 const env = process.env;
+// The deployed commit on Vercel and AWS Amplify, like the Next.js kit and mark-deploy.mjs.
+const commit = (value) => (value && /^[0-9a-f]{7,40}$/i.test(value) ? value.slice(0, 12) : undefined);
 const config = {
   url: (opts.url ?? env.WEB_MONITOR_URL ?? "").trim().replace(/\/$/, ""),
   key: opts.key ?? env.WEB_MONITOR_SOURCEMAP_KEY ?? "",
   app: opts.app ?? env.WEB_MONITOR_APP_ID ?? env.NEXT_PUBLIC_WEB_MONITOR_APP_ID ?? "",
-  release: opts.release ?? env.WEB_MONITOR_RELEASE ?? env.NEXT_PUBLIC_WEB_MONITOR_RELEASE ?? "",
+  // Same order as the Next.js kit, so the upload matches what the browser reports.
+  release: opts.release || env.WEB_MONITOR_RELEASE || env.NEXT_PUBLIC_WEB_MONITOR_RELEASE || commit(env.VERCEL_GIT_COMMIT_SHA) || commit(env.AWS_COMMIT_ID) || "",
   dir: opts.dir ?? "",
   prefix: `/${(opts["url-prefix"] ?? "/").replace(/^\/+|\/+$/g, "")}`.replace(/\/$/, ""),
 };

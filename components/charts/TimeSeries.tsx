@@ -42,6 +42,7 @@ export function TimeSeries({
   mode = "line",
   unit = "count",
   thresholds = [],
+  markers = [],
   legend = "list",
   height = HEIGHT,
   label,
@@ -53,6 +54,8 @@ export function TimeSeries({
   unit?: Unit;
   /** Dashed reference lines, e.g. the "good" and "poor" limits of a vital. */
   thresholds?: { value: number; tone: Tone; label: string }[];
+  /** Vertical lines at moments in time, e.g. deploys (ms since 1970). */
+  markers?: { t: number; label: string }[];
   /** "table" adds mean, max and last columns to the legend. */
   legend?: "list" | "table" | "none";
   height?: number;
@@ -91,6 +94,10 @@ export function TimeSeries({
   const visibleThresholds = thresholds.filter((t) => t.value <= Math.max(dataMax * 1.3, thresholds[0]?.value ?? 0));
   const yMax = niceMax(Math.max(dataMax, ...visibleThresholds.map((t) => t.value)), unit);
   const x = (i: number) => PAD.left + bw * i + bw / 2;
+  // Markers sit at their exact time, not at a bucket's centre.
+  const xAt = (t: number) => PAD.left + ((t - (times[0] ?? t)) / (stepMs * Math.max(1, n))) * plotW;
+  const visibleMarkers = markers.filter((m) => n > 0 && m.t >= times[0] && m.t <= times[n - 1] + stepMs);
+  const markersIn = (i: number) => visibleMarkers.filter((m) => m.t >= times[i] && m.t < times[i] + stepMs);
   const y = (v: number) => PAD.top + plotH - (v / yMax) * plotH;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * yMax);
   const long = n > 0 && times[n - 1] - times[0] > 36 * 3600_000;
@@ -271,6 +278,14 @@ export function TimeSeries({
               </g>
             ))}
 
+            {visibleMarkers.map((m, i) => (
+              <g key={`${m.t}-${i}`} className="ts-marker">
+                <line x1={xAt(m.t)} x2={xAt(m.t)} y1={PAD.top} y2={y(0)} />
+                <path d={`M${xAt(m.t) - 4},${PAD.top - 2}h8l-4,6z`} />
+                <title>{`Deploy ${m.label} · ${timeLabel(m.t, true)} UTC`}</title>
+              </g>
+            ))}
+
             <line className="ts-axis" x1={PAD.left} x2={width - right} y1={y(0)} y2={y(0)} />
 
             {hover !== null ? (
@@ -298,6 +313,13 @@ export function TimeSeries({
               <div className="ts-tip-time">
                 {timeLabel(times[hover], true)}–{timeLabel(times[hover] + stepMs, false)} UTC
               </div>
+              {markersIn(hover).map((m) => (
+                <div key={m.t} className="ts-tip-row ts-tip-marker">
+                  <span className="ts-key marker" />
+                  <strong>Deploy</strong>
+                  <span className="muted">{m.label}</span>
+                </div>
+              ))}
               {shown.map((s) => (
                 <div key={s.name} className={`ts-tip-row tone-${s.tone}`}>
                   <span className={`ts-key${s.dashed ? " dashed" : ""}`} />
