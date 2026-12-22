@@ -38,7 +38,7 @@ Nothing changes for a private repository:
 
 ## Setups
 
-The kit's install command copies `scripts/mark-deploy.mjs` into your project (`node kit/install.mjs scripts ../my-site` copies only the scripts). It needs Node.js 18+ and no packages. A failed report prints a warning and **never fails the deploy** unless you add `--strict`.
+The kit's install command copies `scripts/mark-deploy.mjs` into your project (`node kit/install.mjs scripts ../my-site` copies only the scripts). It needs Node.js 18+ and no packages. Sites using the `@klizer/web-monitor` package already have it: write `npx web-monitor mark-deploy` wherever this page says `node scripts/mark-deploy.mjs` (and `npx web-monitor upload-sourcemaps` for the source map script). A failed report prints a warning and **never fails the deploy** unless you add `--strict`.
 
 ### AWS Amplify (connected to a private GitHub repository)
 

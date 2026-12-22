@@ -163,7 +163,8 @@ describe("install.mjs (Next.js)", () => {
       expect(readFileSync(join(dir, ".env.local"), "utf8")).toContain("WEB_MONITOR_URL=https://monitor.test\nWEB_MONITOR_KEY=secret\nWEB_MONITOR_APP_ID=shop");
       expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain(".env*.local");
       const layout = readFileSync(join(dir, "src/app/layout.tsx"), "utf8");
-      expect(layout).toContain('import { WebMonitorScript } from "../lib/web-monitor/WebMonitorScript";');
+      // After the last import, including side-effect imports such as globals.css.
+      expect(layout).toContain('import "./globals.css";\nimport { WebMonitorScript } from "../lib/web-monitor/WebMonitorScript";');
       expect(layout).toContain("      <body>\n        {children}\n        <WebMonitorScript />\n      </body>");
     } finally {
       rmSync(dir, { recursive: true, force: true });

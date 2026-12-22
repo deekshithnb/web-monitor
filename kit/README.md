@@ -22,6 +22,8 @@ The files are yours after copying: change them as you like. When the monitor get
 
 ## Next.js
 
+**Simplest: the npm package.** In the Next.js project, `npx @klizer/web-monitor init` installs [`@klizer/web-monitor`](../packages/next/README.md), built from these same files, and adds one-line `instrumentation.ts` and route files plus `<WebMonitor />` in the layout. Nothing is copied, and updates are `npm update`. The steps below copy the files instead, for projects that want to change them.
+
 About 5 minutes. Tested with Next.js 16 (with a `src/` folder and `cacheComponents`, and without them). Imports below use the `@/` alias that `create-next-app` sets up; use relative paths if your project has none.
 
 ### 1. Run the install command

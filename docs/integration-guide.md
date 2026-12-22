@@ -36,7 +36,9 @@ Choose for your app:
 
 ## 2. Next.js (App Router)
 
-Use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 5 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
+**Simplest:** run `npx @klizer/web-monitor init` in your project. It installs the [`@klizer/web-monitor` package](../packages/next/README.md) and adds a one-line `instrumentation.ts`, a one-line route at `app/api/web-monitor/[...path]/route.ts` and `<WebMonitor />` in the root layout; on your host set `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` (the app ID defaults to your package.json name). The package is built from the kit below, so everything in this section applies to it; import from `@klizer/web-monitor/server` instead of `lib/web-monitor/server.ts`.
+
+Or use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 5 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
 
 1. Run `node kit/install.mjs nextjs ../my-shop --url <monitor URL> --key <ingest key> --app my-shop`. It copies the files (never overwriting one), installs three OpenTelemetry packages, writes `.env.local`, adds `<WebMonitorScript />` to the root layout, and lists anything left to do.
 2. Set `WEB_MONITOR_URL`, `WEB_MONITOR_KEY` and `WEB_MONITOR_APP_ID` on your host for production.

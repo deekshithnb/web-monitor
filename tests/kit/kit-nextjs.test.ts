@@ -76,3 +76,32 @@ describe("kit script route", () => {
     expect(await (await GET()).text()).toContain("WEB_MONITOR_URL is not set");
   });
 });
+
+describe("kit settings: app id and script", () => {
+  beforeEach(() => {
+    for (const k of ["WEB_MONITOR_URL", "WEB_MONITOR_APP_ID", "NEXT_PUBLIC_WEB_MONITOR_APP_ID", "npm_package_name"]) vi.stubEnv(k, "");
+    vi.resetModules();
+  });
+
+  it("uses the project's package name as the app id when none is set", async () => {
+    vi.stubEnv("npm_package_name", "@acme/shop-frontend");
+    const { webMonitorSettings } = await import("../../kit/nextjs/lib/web-monitor/settings");
+    expect(webMonitorSettings().appId).toBe("shop-frontend");
+    vi.stubEnv("WEB_MONITOR_APP_ID", "elementvape");
+    expect(webMonitorSettings().appId).toBe("elementvape");
+  });
+
+  it("falls back to package.json in the working folder", async () => {
+    const { webMonitorSettings } = await import("../../kit/nextjs/lib/web-monitor/settings");
+    // The tests run from this repository, whose package.json is "web-monitor".
+    expect(webMonitorSettings().appId).toBe("web-monitor");
+  });
+
+  it("renders the script only when the monitor URL is set", async () => {
+    const { WebMonitorScript } = await import("../../kit/nextjs/lib/web-monitor/WebMonitorScript");
+    expect(WebMonitorScript({})).toBeNull();
+    vi.stubEnv("WEB_MONITOR_URL", "https://monitor.test");
+    const el = WebMonitorScript({}) as { props: Record<string, unknown> };
+    expect(el.props).toMatchObject({ src: "/api/web-monitor/monitor.js", "data-endpoint": "/api/web-monitor/ingest", "data-app-id": "web-monitor" });
+  });
+});
