@@ -27,7 +27,6 @@ export async function getMetrics(filters: Filters) {
     errorRows,
     viewRows,
     previousViewRows,
-    sessionRows,
     vitalRows,
     vitalTotals,
     requestRows,
@@ -54,14 +53,6 @@ export async function getMetrics(filters: Filters) {
       .aggregate<{ _id: number; n: number }>([
         { $match: { ...previous, type: "pageview" } },
         { $group: { _id: bucketOf(step, rangeMs), n: { $sum: 1 } } },
-      ])
-      .toArray(),
-    // Sessions active in each bucket: anything the browser sent with a session id.
-    s.events
-      .aggregate<{ _id: number; n: number }>([
-        { $match: { ...match, sessionId: { $exists: true } } },
-        { $group: { _id: { t: bucket, s: "$sessionId" } } },
-        { $group: { _id: "$_id.t", n: { $sum: 1 } } },
       ])
       .toArray(),
     s.events
@@ -221,7 +212,6 @@ export async function getMetrics(filters: Filters) {
     errors,
     traffic: [
       pageViews,
-      series("Sessions", sessionRows.map((r) => ({ t: r._id, v: r.n }))),
       series("Page views (previous period)", previousViewRows.map((r) => ({ t: r._id, v: r.n }))),
     ],
     vitals,

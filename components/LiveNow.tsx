@@ -48,7 +48,7 @@ export function LiveNow({ initial, env }: { initial: LiveData | null; env: strin
         <div className="stat-label">
           <span className="live-dot" aria-hidden="true" /> Live now
         </div>
-        <div className="live-number">{data ? data.total.toLocaleString("en-US") : "—"}</div>
+        <div className="live-number" title="Each open tab counts once">{data ? data.total.toLocaleString("en-US") : "—"}</div>
         <div className="stat-sub">
           {data?.total === 1 ? "visitor" : "visitors"} active in the last 2 minutes
           {data ? ` · updated ${clock(data.at)}` : ""}

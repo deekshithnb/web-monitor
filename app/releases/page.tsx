@@ -74,7 +74,7 @@ function ReleaseTable({ rows }: { rows: ReleaseRow[] }) {
               <th className="issue-col">Release</th>
               <th>Health</th>
               <th className="num">Error rate</th>
-              <th className="num hide-narrow">Sessions</th>
+              <th className="num hide-narrow">Page views</th>
               <th className="num hide-narrow">New issues</th>
               <th className="num hide-narrow">LCP p75</th>
             </tr>
@@ -103,10 +103,12 @@ function ReleaseTable({ rows }: { rows: ReleaseRow[] }) {
                     </span>
                   </td>
                   <td className="num">
-                    <Delta now={comparison.rate} before={comparison.previousRate} unit="rate" />
-                    <div className="muted issue-meta">{comparison.basis === "requests" ? "of requests" : comparison.basis ? "of sessions" : ""}</div>
+                    <Delta now={comparison.rate} before={comparison.previousRate} unit={comparison.basis === "pageviews" ? "per100" : "rate"} />
+                    <div className="muted issue-meta">
+                      {comparison.basis === "requests" ? "of requests" : comparison.basis === "pageviews" ? "per 100 page views" : ""}
+                    </div>
                   </td>
-                  <td className="num hide-narrow">{formatCount(stats.sessions)}</td>
+                  <td className="num hide-narrow">{formatCount(stats.pageViews)}</td>
                   <td className="num hide-narrow">{stats.newIssues ? <span className="badge poor">{stats.newIssues}</span> : "0"}</td>
                   <td className="num hide-narrow">
                     <Delta now={stats.lcp} before={previousStats?.lcp ?? null} unit="ms" />

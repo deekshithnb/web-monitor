@@ -2,7 +2,7 @@
 
 The monitor knows which version of a site each error, page view and request came from, and when each version went live. With that it shows:
 
-- **Releases** page: every release compared with the one before it: share of sessions with an error, new issues, issues that got worse, vitals. A release is marked **Worse**, **Normal**, **Better** or **Too early** (not enough sessions yet).
+- **Releases** page: every release compared with the one before it: browser errors per page view, new issues, issues that got worse, vitals. A release is marked **Worse**, **Normal**, **Better** or **Too early** (not enough page views yet).
 - **Deploy markers**: a dashed line on every Metrics chart where a release went live, and a **Deploys** panel.
 - **Bad release** alert: tells Slack, email or a webhook when a new release has a much higher error rate than the previous one, or brings many new issues.
 
@@ -226,10 +226,10 @@ Authentication: the monitor's `INGEST_KEY` in `X-Web-Monitor-Key` or `Authorizat
 
 Each release is compared with the release that went live before it in the same app and environment, over all retained data that carries each release (so tabs that stay open on an old release keep counting for the old one).
 
-- **Error rate**: the share of browser sessions that hit at least one error. Apps that send no browser data use server errors per server request.
-- **Worse** when, after enough sessions (50 by default), the error rate is at least **2×** the previous release's **and** at least **1%**, or when the release brought **5 or more new issues** (issues first seen in it).
-- **Better** when the error rate is at most two thirds of the previous one. **Too early** before enough sessions.
-- **Issues that got worse**: existing issues with at least twice the errors per 1,000 sessions of the previous release.
+- **Error rate**: browser errors per page view (shown per 100 page views). Apps that send no browser data use the share of server requests with an error.
+- **Worse** when, after enough page views (50 by default), the error rate is at least **2×** the previous release's **and** at least **1%**, or when the release brought **5 or more new issues** (issues first seen in it).
+- **Better** when the error rate is at most two thirds of the previous one. **Too early** before enough page views.
+- **Issues that got worse**: existing issues with at least twice the errors per 1,000 page views of the previous release.
 
 The **Bad release** alert rule uses the same comparison, with these numbers as settings. It checks releases that went live in the last 24 hours by default, and alerts once per release (cooldown 24 hours). **Add recommended rules** on the Alerts page includes it.
 

@@ -83,7 +83,7 @@ The path carries the script's major version. `/monitor/v2.js` keeps working the 
 
 **Direct, for internal or test sites only:** point `data-endpoint` at `https://<monitor URL>/ingest` and add `data-key="<ingest key>"`. The key is then visible in page source, so anyone could send fake data. Your CSP needs the monitor URL in both `script-src` and `connect-src`.
 
-The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, page views including client-side route changes, and clicks (which element, never what was typed), all tagged with a session id ([§3.3](#33-sessions)). It sends batches every 5 seconds, every 10 events, and when the tab is hidden. While a tab is visible it also sends a small ping every 60 seconds (only the session id and page, nothing stored as telemetry), so the home page can show how many people are on the site right now. Pings follow consent but not sampling, so every visitor is counted.
+The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, and page views including client-side route changes. It sends batches every 5 seconds, every 10 events, and when the tab is hidden. While a tab is visible it also sends a small ping every 60 seconds (only a random id for the tab and the page, nothing stored as telemetry; the id lives in `sessionStorage`, which the browser clears when the tab closes), so the home page can show how many people are on the site right now. Pings follow consent but not sampling, so every visitor is counted.
 
 ### 3.1 Script settings
 
@@ -96,7 +96,7 @@ Every setting is an attribute on the script tag. The same attributes work on a p
 | `data-release` | none | Release, used by the dashboard's release filter |
 | `data-endpoint` | `<monitor URL>/ingest` | Where batches are sent; may be relative (`/web-monitor/ingest`) |
 | `data-key` | none | Ingest key, only for direct sending (see above) |
-| `data-sample-rate` | `1` | Share of sessions that send performance data and journeys (vitals, page views, clicks, long tasks, requests), from `0` to `1`. `0.25` keeps one session in four |
+| `data-sample-rate` | `1` | Share of page loads that send performance data (vitals, page views, long tasks, requests, slow files), from `0` to `1`. `0.25` keeps one page load in four |
 | `data-error-sample-rate` | `1` | Share of page loads that send errors. Keep at `1` unless errors alone fill the storage |
 | `data-ignore-errors` | none | Comma-separated error messages to drop. Plain text matches anywhere in the message, ignoring case; `/…/` is a regular expression, for example `/^Loading chunk \d+ failed/` |
 | `data-ignore-urls` | none | Comma-separated text or `/…/` patterns. Errors from matching script URLs and requests to matching URLs are dropped, for example a chat widget or ad scripts |
@@ -104,9 +104,7 @@ Every setting is an attribute on the script tag. The same attributes work on a p
 | `data-capture-console` | `true` | `false`: don't report `console.error` calls |
 | `data-capture-network` | `true` | `false`: don't time `fetch`/XHR calls |
 | `data-ignore-bots` | `true` | `false`: also monitor crawlers, headless browsers and page-speed tools |
-| `data-sessions` | `true` | `false`: no session id and no clicks ([§3.3](#33-sessions)) |
-| `data-click-text` | `true` | `false`: clicks record the element only (`button#checkout`), not its label (“Place order”) |
-| `data-trace-requests` | `true` | `false`: no `traceparent` header on the site's own `fetch`/XHR calls ([§3.5](#35-request-traces)) |
+| `data-trace-requests` | `true` | `false`: no `traceparent` header on the site's own `fetch`/XHR calls ([§3.4](#34-request-traces)) |
 | `data-trace-origins` | none | Comma-separated other origins that should also get the header, e.g. `https://api.example.com`. Their CORS settings must allow the `traceparent` header |
 
 **Always filtered**, so they don't fill the Issues page:
@@ -116,7 +114,7 @@ Every setting is an attribute on the script tag. The same attributes work on a p
 - requests the page cancelled itself (`AbortController`, aborted XHR) are not counted as failures;
 - the script's own sends, and Next.js development-overlay requests.
 
-Sampling is decided once per session (or per page load when sessions are off), so a visitor's journey is either recorded whole or not at all. Errors follow `data-error-sample-rate` separately.
+Sampling is decided once per page load. Errors follow `data-error-sample-rate` separately, and the live visitor ping is sent whatever the sample rate.
 
 ### 3.2 Consent
 
@@ -131,19 +129,7 @@ window.WebMonitor?.setConsent(false);
 
 Until consent is given, data is kept in memory only (up to 200 items) and is lost if the visitor leaves. The script does not remember the choice; call `setConsent` on each page load, as your consent tool already knows it.
 
-### 3.3 Sessions
-
-A session is one visitor's activity until 30 minutes pass without any. The script gives it a random id, kept in `localStorage` so it continues across pages and tabs of the site, and adds it to everything it sends. The id is not linked to who the visitor is. With `data-consent="required"` nothing is written to `localStorage` before `setConsent(true)`; until then the id lives only in the page.
-
-The monitor's **Sessions** page lists sessions with their pages, clicks and errors, and each session opens as a timeline: page views, clicks, failed requests, poor vitals and errors in order. On an issue, each occurrence shows **Before this error** (the visitor's last steps) and links to its session.
-
-**What a click records:** the element (`button#add.btn[data-testid="add-to-cart"]`: tag, id, two class names, `data-testid` or `name`), its label (the `aria-label`, or the visible text of a link or button, up to 40 characters), and a link's path without its query string. It never records what was typed: a click on a text field records only `input#search[name="q"]`. Ids and class names that look generated (CSS modules, styled-components) are left out. Clicking the same element 3 or more times within a second each is marked as **rage clicks**, a sign something did not respond.
-
-To keep labels out of the data for part of a page (for example a greeting with the visitor's name), add `data-monitor-private` to an element: clicks inside it record the element only. `data-click-text="false"` does this for the whole site, and `data-sessions="false"` turns sessions and clicks off.
-
-**Storage.** Clicks add roughly one document per click (at most 200 per page). Busy sites can lower `data-sample-rate`, which records that share of sessions; errors still carry their last 20 steps as breadcrumbs.
-
-### 3.4 JavaScript API
+### 3.3 JavaScript API
 
 The script defines `window.WebMonitor`:
 
@@ -158,11 +144,11 @@ Use optional chaining (`window.WebMonitor?.captureError(err)`) so the page works
 
 **Trace link on other servers.** Any server that traces requests with W3C Trace Context can render `<meta name="traceparent" content="00-<trace id>-<span id>-01">` in the page, as `<TraceMeta />` does. Browser errors on that page then link to the trace.
 
-### 3.5 Request traces
+### 3.4 Request traces
 
 The page's own `fetch` and XHR calls (same origin, plus `data-trace-origins`) get a W3C `traceparent` header with a new trace id. A server with the kit continues that trace, so on the monitor a failed request in a session timeline or in **Before this error** links straight to the server trace behind it, including its Magento or API calls. Calls to other sites never get the header: an unknown header makes the browser ask the other site for CORS permission, which can break the call. Calls that already carry a `traceparent` are left alone. The server's own sample rate (`WEB_MONITOR_TRACE_SAMPLE_RATE`) still decides which of these requests are traced.
 
-### 3.6 Slow files
+### 3.5 Slow files
 
 Images, stylesheets, scripts and fonts that took at least 1 second or are larger than 500 KB are reported, at most 5 per page view, with their path (no query string), kind, time, size and whether they blocked rendering (Chromium only). Other sites' files report a size only if they send `Timing-Allow-Origin`. They show on the route page of **Performance** and in the **Metrics** dashboard. `data-ignore-urls` also drops matching files.
 

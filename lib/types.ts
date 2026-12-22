@@ -13,11 +13,10 @@ type Base = {
   ts: Date;
   route?: string;
   host?: string;
-  sessionId?: string;
   traceId?: string;
 };
 
-export type EventType = "vital" | "pageview" | "longtask" | "network" | "click" | "resource";
+export type EventType = "vital" | "pageview" | "longtask" | "network" | "resource";
 
 export type EventDoc = Base & {
   type: EventType;
@@ -128,7 +127,7 @@ export type AlertRuleDoc = {
     failurePercent?: number;
     minCalls?: number;
     callName?: string;
-    /** Bad release: sessions (or server requests) needed before judging a release. */
+    /** Bad release: page views (or server requests) needed before judging a release. Named before sessions were removed. */
     minSessions?: number;
     /** Bad release: the error rate must also be at least this share, in percent. */
     minRatePercent?: number;
@@ -196,7 +195,7 @@ export type DeployDoc = {
   createdAt: Date;
 };
 
-/** A visitor on the site now: one document per session, refreshed by every batch and the script's minute ping. */
+/** A page open on the site now: one document per page load, refreshed by the script's minute ping. */
 export type PresenceDoc = {
   _id: string;
   app: string;

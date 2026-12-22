@@ -4,20 +4,17 @@ import { errorTitle } from "./format";
 import type { DeployDoc } from "./types";
 
 // Release health: each release compared with the one before it in the same
-// app and environment. Rates are per session (or per server request for apps
-// that send no browser data), so a release with more traffic is not marked
-// worse just for having more errors. The Releases page and the "Bad release"
+// app and environment. Rates are per page view (or per server request for
+// apps that send no browser data), so a release with more traffic is not
+// marked worse just for having more errors. The Releases page and the "Bad release"
 // alert both use compareReleases, so they always agree.
 
 export type ReleaseKey = { app: string; env: string; release: string };
 const keyOf = (k: ReleaseKey) => `${k.app}\u0000${k.env}\u0000${k.release}`;
 
 export type ReleaseStats = {
-  sessions: number;
   pageViews: number;
   errors: number;
-  /** Browser sessions that hit at least one error. */
-  errorSessions: number;
   serverErrors: number;
   requests: number;
   failedRequests: number;
@@ -28,10 +25,8 @@ export type ReleaseStats = {
 };
 
 const EMPTY: ReleaseStats = {
-  sessions: 0,
   pageViews: 0,
   errors: 0,
-  errorSessions: 0,
   serverErrors: 0,
   requests: 0,
   failedRequests: 0,
@@ -55,26 +50,12 @@ export async function releaseStats(keys: ReleaseKey[]): Promise<Map<string, Rele
     release: { $in: [...new Set(keys.map((k) => k.release))] },
   };
   type Row = { _id: ReleaseKey };
-  const [sessionRows, viewRows, errorRows, errorSessionRows, requestRows, issueRows, vitalRows] = await Promise.all([
-    s.events
-      .aggregate<Row & { n: number }>([
-        { $match: { ...match, sessionId: { $exists: true } } },
-        { $group: { _id: { ...groupKey, s: "$sessionId" } } },
-        { $group: { _id: { app: "$_id.app", env: "$_id.env", release: "$_id.release" }, n: { $sum: 1 } } },
-      ])
-      .toArray(),
+  const [viewRows, errorRows, requestRows, issueRows, vitalRows] = await Promise.all([
     s.events.aggregate<Row & { n: number }>([{ $match: { ...match, type: "pageview" } }, { $group: { _id: groupKey, n: { $sum: 1 } } }]).toArray(),
     s.errors
       .aggregate<Row & { n: number; server: number }>([
         { $match: match },
         { $group: { _id: groupKey, n: { $sum: 1 }, server: { $sum: { $cond: [{ $eq: ["$source", "server"] }, 1, 0] } } } },
-      ])
-      .toArray(),
-    s.errors
-      .aggregate<Row & { n: number }>([
-        { $match: { ...match, sessionId: { $exists: true } } },
-        { $group: { _id: { ...groupKey, s: "$sessionId" } } },
-        { $group: { _id: { app: "$_id.app", env: "$_id.env", release: "$_id.release" }, n: { $sum: 1 } } },
       ])
       .toArray(),
     s.spans
@@ -104,10 +85,8 @@ export async function releaseStats(keys: ReleaseKey[]): Promise<Map<string, Rele
   ]);
 
   const at = (k: ReleaseKey) => out.get(keyOf(k));
-  for (const r of sessionRows) if (at(r._id)) at(r._id)!.sessions = r.n;
   for (const r of viewRows) if (at(r._id)) at(r._id)!.pageViews = r.n;
   for (const r of errorRows) if (at(r._id)) Object.assign(at(r._id)!, { errors: r.n, serverErrors: r.server });
-  for (const r of errorSessionRows) if (at(r._id)) at(r._id)!.errorSessions = r.n;
   for (const r of requestRows) if (at(r._id)) Object.assign(at(r._id)!, { requests: r.n, failedRequests: r.failed });
   for (const r of issueRows) if (at(r._id)) at(r._id)!.newIssues = r.n;
   for (const r of vitalRows) {
@@ -135,19 +114,32 @@ export const VERDICTS: Record<Verdict, { label: string; className: string }> = {
 
 export type Comparison = {
   verdict: Verdict;
-  /** "sessions": share of browser sessions with an error; "requests": server errors per request. */
-  basis: "sessions" | "requests" | null;
+  /** "pageviews": browser errors per page view; "requests": server errors per server request. */
+  basis: Basis | null;
   rate: number | null;
   previousRate: number | null;
   reasons: string[];
 };
 
-/** The release's error rate: per browser session when it has enough sessions, else per server request. */
-function errorRate(stats: ReleaseStats, minVolume: number) {
-  if (stats.sessions >= minVolume) return { basis: "sessions" as const, rate: stats.errorSessions / stats.sessions };
-  if (stats.requests >= minVolume) return { basis: "requests" as const, rate: stats.serverErrors / stats.requests };
+export type Basis = "pageviews" | "requests";
+
+/** The release's error rate: browser errors per page view, else server errors per server request. */
+function errorRate(stats: ReleaseStats, minVolume: number): { basis: Basis | null; rate: number | null } {
+  if (stats.pageViews >= minVolume) return { basis: "pageviews", rate: (stats.errors - stats.serverErrors) / stats.pageViews };
+  if (stats.requests >= minVolume) return { basis: "requests", rate: stats.serverErrors / stats.requests };
   return { basis: null, rate: null };
 }
+
+/** An error rate in words fitting its basis, e.g. "3.1 per 100 page views" or "4.2%" of requests. */
+export function formatRate(basis: Basis | null, rate: number | null) {
+  if (rate === null) return "—";
+  return basis === "pageviews" ? `${(rate * 100).toFixed(1)} per 100 page views` : percent(rate);
+}
+
+export const BASIS_LABELS: Record<Basis, string> = {
+  pageviews: "browser errors per 100 page views",
+  requests: "of server requests had an error",
+};
 
 export const percent = (share: number | null) =>
   share === null ? "—" : `${(share * 100).toFixed(share * 100 < 10 ? 1 : 0)}%`;
@@ -157,10 +149,11 @@ export function compareReleases(current: ReleaseStats, previous: ReleaseStats | 
   const p = { ...RELEASE_DEFAULTS, ...params };
   const cur = errorRate(current, p.minSessions);
   const prev = previous ? errorRate(previous, 1) : { basis: null, rate: null };
-  // Compare like with like: a session rate is not comparable to a request rate.
+  // Compare like with like: a page view rate is not comparable to a request rate.
   const previousRate = prev.basis === cur.basis ? prev.rate : null;
   const reasons: string[] = [];
-  const unit = cur.basis === "requests" ? "of server requests had an error" : "of sessions had an error";
+  const unit = BASIS_LABELS[cur.basis ?? "pageviews"];
+  const show = (r: number | null) => (cur.basis === "pageviews" ? (r === null ? "—" : (r * 100).toFixed(1)) : percent(r));
 
   if (p.minNewIssues > 0 && current.newIssues >= p.minNewIssues) {
     reasons.push(`${current.newIssues} new issues first seen in this release`);
@@ -169,7 +162,7 @@ export function compareReleases(current: ReleaseStats, previous: ReleaseStats | 
     return { verdict: reasons.length ? "worse" : "early", basis: null, rate: null, previousRate: null, reasons };
   }
   if (cur.rate * 100 >= p.minRatePercent && (previousRate === null ? false : cur.rate >= p.factor * Math.max(previousRate, 0.0001))) {
-    reasons.push(`${percent(cur.rate)} ${unit}, against ${percent(previousRate)} before (${(cur.rate / Math.max(previousRate!, 0.0001)).toFixed(1)}×)`);
+    reasons.push(`${show(cur.rate)} ${unit}, against ${show(previousRate)} before (${(cur.rate / Math.max(previousRate!, 0.0001)).toFixed(1)}×)`);
   }
   const verdict: Verdict = reasons.length
     ? "worse"
@@ -244,8 +237,8 @@ export async function releaseDetail(key: ReleaseKey) {
       .toArray(),
   ]);
 
-  // Errors per 1,000 sessions (or requests) in each release.
-  const volume = (st: ReleaseStats | null) => Math.max(1, st ? st.sessions || st.requests : 1);
+  // Errors per 1,000 page views (or server requests) in each release.
+  const volume = (st: ReleaseStats | null) => Math.max(1, st ? st.pageViews || st.requests : 1);
   const perThousand = (n: number, st: ReleaseStats | null) => (n / volume(st)) * 1000;
   const fingerprints = new Map<string, { title: string; now: number; before: number }>();
   for (const r of byIssue) {
@@ -286,7 +279,7 @@ export async function releaseDetail(key: ReleaseKey) {
     comparison: compareReleases(current, previousStats),
     newIssues: newIssues.map((i) => ({ id: i._id.toHexString(), title: i.title, count: i.count, source: i.source, status: i.status })),
     regressed,
-    unit: current.sessions ? "sessions" : "requests",
+    unit: current.pageViews ? "page views" : "requests",
   };
 }
 

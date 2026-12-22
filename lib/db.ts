@@ -80,6 +80,8 @@ async function connect(): Promise<Store> {
     presence: db.collection("presence"),
   };
   await ensureIndexes(store);
+  // In the background: startup must not wait for it.
+  void removeSessionData(store);
   return store;
 }
 
@@ -135,9 +137,6 @@ async function ensureIndexes(s: Store) {
     // The Traces list reads request (kind "server") spans by time.
     s.spans.createIndex({ kind: 1, ts: -1 }),
     s.logs.createIndex({ traceId: 1 }),
-    // Session timelines and "sessions affected"; most documents have no session.
-    s.events.createIndex({ sessionId: 1, ts: 1 }, { partialFilterExpression: { sessionId: { $exists: true } } }),
-    s.errors.createIndex({ sessionId: 1, ts: 1 }, { partialFilterExpression: { sessionId: { $exists: true } } }),
     // One map per script path and release; lookups also go by path alone.
     s.sourcemaps.createIndex({ app: 1, release: 1, path: 1 }, { unique: true }),
     s.sourcemaps.createIndex({ app: 1, path: 1, uploadedAt: -1 }),
@@ -163,5 +162,29 @@ async function ensureTtl(db: Db, name: string, seconds: number) {
     // RETENTION_DAYS changed: update the existing index in place.
     if (!(err instanceof MongoServerError) || err.codeName !== "IndexOptionsConflict") throw err;
     await db.command({ collMod: name, index: { name: "ts_ttl", expireAfterSeconds: seconds } });
+  }
+}
+
+/**
+ * Sessions and click tracking were removed (2026-12-22). Frees their storage
+ * once: deletes click events, removes session ids, and drops their indexes.
+ * Cheap when there is nothing left to remove.
+ */
+async function removeSessionData(s: Store) {
+  try {
+    // Untyped handles: these fields are no longer part of the document types.
+    const events = s.db.collection("events");
+    const errors = s.db.collection("errors");
+    const withId = { sessionId: { $exists: true } };
+    await Promise.all([
+      events.deleteMany({ type: "click" }),
+      events.updateMany(withId, { $unset: { sessionId: "" } }),
+      errors.updateMany(withId, { $unset: { sessionId: "" } }),
+    ]);
+    for (const c of [events, errors]) {
+      if (await c.indexExists("sessionId_1_ts_1")) await c.dropIndex("sessionId_1_ts_1");
+    }
+  } catch (err) {
+    console.error("Failed to remove old session data:", err instanceof Error ? err.message : err);
   }
 }
