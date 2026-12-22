@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The npm package for Next.js sites (packages/next): its catch-all route, the
 // `web-monitor init` command on throwaway projects, and the built package.
@@ -23,6 +23,13 @@ const run = (cmd: string, args: string[], cwd: string, env: Record<string, strin
     );
   });
 const init = (dir: string, args: string[] = []) => run(process.execPath, [BIN, "init", "--no-install", ...args], dir);
+
+// dist/ is not in git: build it once, so every test sees the package as
+// published (the mark-deploy command loads dist/scripts).
+beforeAll(async () => {
+  const res = await run(process.execPath, [join(ROOT, "node_modules/tsup/dist/cli-default.js")], PKG);
+  if (res.code !== 0) throw new Error(`package build failed:\n${res.out}`);
+}, 120_000);
 
 describe("catch-all route", () => {
   afterEach(() => {
