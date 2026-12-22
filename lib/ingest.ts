@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { scrubText, scrubValue, stripQuery, stripUrlQueries } from "./scrub";
 import { getStore } from "./db";
 import { recordReleasesSeen } from "./deploys";
+import { recordPresence } from "./live";
 import { errorTitle } from "./format";
 import type { ErrorDoc, EventDoc, LogDoc, LogLevel, Source, SpanDoc } from "./types";
 
@@ -23,7 +24,10 @@ const SESSION_ID = /^[0-9a-zA-Z_-]{8,64}$/;
 
 type Obj = Record<string, unknown>;
 
-export type Batch = { events: EventDoc[]; errors: ErrorDoc[]; spans: SpanDoc[]; logs: LogDoc[] };
+/** A browser visitor seen in this batch, for the live visitor count (not stored as telemetry). */
+export type Presence = { app: string; env: string; id: string; route?: string };
+
+export type Batch = { events: EventDoc[]; errors: ErrorDoc[]; spans: SpanDoc[]; logs: LogDoc[]; presence: Presence[] };
 
 type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown };
 
@@ -58,7 +62,7 @@ export function readBody(parsed: unknown): { key?: string; items: unknown[]; def
 }
 
 export function normalize(items: unknown[], defaults: Defaults): Batch {
-  const batch: Batch = { events: [], errors: [], spans: [], logs: [] };
+  const batch: Batch = { events: [], errors: [], spans: [], logs: [], presence: [] };
   for (const raw of items.slice(0, MAX_ITEMS)) {
     if (!isObj(raw)) continue;
     if (typeof raw.kind === "string") addItem(batch, raw, defaults);
@@ -84,7 +88,16 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const source: Source = typeof raw.type === "string" && raw.type.startsWith("server-") ? "server" : "browser";
   const ctx = { ...base(raw, defaults, source), route: route(raw.url) };
 
+  // Anything a browser sends means its visitor is on the site now; the
+  // script also sends a "presence" ping every minute while the tab is visible.
+  // A visitor is counted by session id, or by the ping's own id when the site
+  // turned sessions off.
+  const presenceId = ctx.sessionId ?? (raw.type === "presence" ? id(data.id, SESSION_ID) : undefined);
+  if (source === "browser" && presenceId) batch.presence.push({ app: ctx.app, env: ctx.env, id: presenceId, route: ctx.route });
+
   switch (raw.type) {
+    case "presence":
+      return;
     case "vital": {
       const name = typeof data.name === "string" && VITALS.has(data.name) ? data.name : undefined;
       const value = num(data.value);
@@ -325,6 +338,13 @@ export async function writeBatch(batch: Batch) {
   if (batch.errors.length) {
     writes.push(s.errors.insertMany(batch.errors, { ordered: false }));
     writes.push(s.issues.bulkWrite(batch.errors.map(issueUpsert), { ordered: false }));
+  }
+  if (batch.presence.length) {
+    writes.push(
+      recordPresence(batch.presence).catch((err) =>
+        console.error("Failed to record presence:", err instanceof Error ? err.message : err),
+      ),
+    );
   }
   // Marks when each release first reached the monitor (deploy markers, release
   // health). A failure here must not fail the batch, or senders would retry it.

@@ -1,6 +1,8 @@
 import type { Filter } from "mongodb";
 import { getStore } from "./db";
-import { bucketStart, fillBuckets, firstParam, matchFilters, parseFilters, type Filters } from "./filters";
+import { deployMarkers } from "./deploys";
+import { firstParam, matchFilters, parseFilters, type Filters } from "./filters";
+import { timeline } from "./timeline";
 import type { LogDoc, LogLevel, Source } from "./types";
 
 // Log lines from the site's server (log helper, console.warn/error) and the
@@ -48,8 +50,13 @@ const LEVEL_MATCH: Record<LevelFilter, LogLevel[] | null> = {
   error: ["error"],
 };
 
+const LEVEL_NAMES: Record<LogLevel, string> = { error: "Errors", warn: "Warnings", info: "Info", debug: "Debug" };
+
+/** Chart series for the level filter, most severe first (stacked from the bottom). */
+const levelsShown = (level: LevelFilter): LogLevel[] => LEVEL_MATCH[level] ?? ["error", "warn", "info", "debug"];
+
 // A substring search rather than a text index: it finds parts of ids and
-// paths, and on the free Atlas tier a text index would take space from data.
+// paths, and a text index would take storage space from the data.
 // The time range keeps the scan small.
 export async function listLogs(p: LogListParams) {
   const s = await getStore();
@@ -60,7 +67,8 @@ export async function listLogs(p: LogListParams) {
     ...(p.source !== "all" ? { source: p.source as Source } : {}),
     ...(p.q ? { message: { $regex: escapeRegex(p.q), $options: "i" } } : {}),
   };
-  const [total, logs, chart] = await Promise.all([
+  const t = timeline(p.filters);
+  const [total, logs, chartRows, markers] = await Promise.all([
     s.logs.countDocuments(query),
     s.logs
       .find(query)
@@ -68,14 +76,31 @@ export async function listLogs(p: LogListParams) {
       .skip((p.page - 1) * PAGE_SIZE)
       .limit(PAGE_SIZE)
       .toArray(),
+    // Lines per bucket and level, with the same filters as the list.
     s.logs
-      .aggregate<{ _id: Date; count: number }>([{ $match: query }, { $group: { _id: bucketStart(p.filters), count: { $sum: 1 } } }])
+      .aggregate<{ _id: { t: number; level: LogLevel }; n: number }>([
+        { $match: query },
+        { $group: { _id: { t: t.bucket, level: "$level" }, n: { $sum: 1 } } },
+      ])
       .toArray(),
+    deployMarkers(p.filters),
   ]);
+  const chartLevels = levelsShown(p.level);
   return {
     total,
     logs: logs.map(({ _id, ...l }) => ({ ...l, id: _id.toHexString() })),
-    chart: fillBuckets(p.filters, chart),
+    chart: {
+      times: t.times,
+      stepMs: t.step,
+      markers,
+      series: chartLevels.map((level) => ({
+        level,
+        ...t.series(
+          LEVEL_NAMES[level],
+          chartRows.filter((r) => r._id.level === level).map((r) => ({ t: r._id.t, v: r.n })),
+        ),
+      })),
+    },
   };
 }
 

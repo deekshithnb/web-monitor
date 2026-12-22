@@ -196,6 +196,16 @@ export type DeployDoc = {
   createdAt: Date;
 };
 
+/** A visitor on the site now: one document per session, refreshed by every batch and the script's minute ping. */
+export type PresenceDoc = {
+  _id: string;
+  app: string;
+  env: string;
+  /** Page of the latest item. */
+  route?: string;
+  lastSeen: Date;
+};
+
 /** Who changed what in the dashboard (docs/toolkit: activity log). */
 export type AuditDoc = {
   at: Date;

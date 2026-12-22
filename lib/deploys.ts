@@ -130,3 +130,12 @@ export async function getDeploy(app: string, env: string, release: string) {
   const s = await getStore();
   return s.deploys.findOne({ app, env, release });
 }
+
+/** Chart markers for the deploys in a range (all pages with timelines use these). */
+export async function deployMarkers(filters: { from: Date; to: Date; env: string; release: string }) {
+  const rows = await deploysBetween(filters.from, filters.to, filters.env);
+  const apps = new Set(rows.map((d) => d.app));
+  return rows
+    .filter((d) => filters.release === "all" || d.release === filters.release)
+    .map((d) => ({ t: liveAt(d)!.getTime(), label: apps.size > 1 ? `${d.release} (${d.app})` : d.release }));
+}

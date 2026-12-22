@@ -1,7 +1,9 @@
 import { ObjectId, type Filter } from "mongodb";
 import { getStore } from "./db";
 import { bucketStart, fillBuckets, firstParam, matchFilters, parseFilters, type Filters } from "./filters";
+import { deployMarkers } from "./deploys";
 import { stepsBefore } from "./sessions";
+import { timeline } from "./timeline";
 import { createStackResolver, type ResolvedStack } from "./sourcemaps";
 import type { IssueDoc, IssueStatus, Source } from "./types";
 
@@ -91,6 +93,43 @@ export async function listIssues(p: IssueListParams) {
   const key = (i: { app: string; env: string; fingerprint: string }) => `${i.app}|${i.env}|${i.fingerprint}`;
   const inRange = new Map(rangeRows.map((r) => [key(r._id), r.n]));
 
+  // Occurrences over time for the whole filtered list (not just this page).
+  // Status and text filters live on issues, so they narrow the errors by the
+  // matching issues' fingerprints.
+  const t = timeline(p.filters);
+  const narrowed = p.status !== "all" || p.q !== "";
+  const fingerprints = narrowed ? await s.issues.distinct("fingerprint", query) : null;
+  const [timelineRows, markers] = await Promise.all([
+    fingerprints && !fingerprints.length
+      ? []
+      : s.errors
+          .aggregate<{ _id: { t: number; source: Source }; n: number }>([
+            {
+              $match: {
+                ...matchFilters(p.filters),
+                ...(p.source !== "all" ? { source: p.source } : {}),
+                ...(fingerprints ? { fingerprint: { $in: fingerprints } } : {}),
+              },
+            },
+            { $group: { _id: { t: t.bucket, source: "$source" }, n: { $sum: 1 } } },
+          ])
+          .toArray(),
+    deployMarkers(p.filters),
+  ]);
+  const sources: Source[] = p.source === "all" ? ["browser", "server"] : [p.source];
+  const chart = {
+    times: t.times,
+    stepMs: t.step,
+    markers,
+    series: sources.map((source) => ({
+      source,
+      ...t.series(
+        source === "browser" ? "Browser errors" : "Server errors",
+        timelineRows.filter((r) => r._id.source === source).map((r) => ({ t: r._id.t, v: r.n })),
+      ),
+    })),
+  };
+
   const statusCounts = { open: 0, resolved: 0, ignored: 0 } as Record<IssueStatus, number>;
   for (const row of statusRows) statusCounts[row._id] = row.n;
 
@@ -98,6 +137,7 @@ export async function listIssues(p: IssueListParams) {
     total,
     statusCounts,
     issues: issues.map((i) => ({ ...i, id: i._id.toHexString(), inRange: inRange.get(key(i)) ?? 0 })),
+    chart,
   };
 }
 

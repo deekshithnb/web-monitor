@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { TimeSeries } from "@/components/charts/TimeSeries";
 import { FilterBar } from "@/components/FilterBar";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
@@ -101,6 +102,24 @@ function IssueTable({ data, p }: { data: IssueList; p: IssueListParams }) {
           </Link>
         ))}
       </nav>
+
+      <div className="dash-chart">
+        <h3 className="chart-title">
+          Errors over time{" "}
+          <span className="muted">
+            {formatCount(data.chart.series.reduce((sum, x) => sum + x.values.reduce<number>((a, v) => a + (v ?? 0), 0), 0))} in this
+            view; follows the filters and the status tab; dashed lines are deploys
+          </span>
+        </h3>
+        <TimeSeries
+          times={data.chart.times}
+          stepMs={data.chart.stepMs}
+          markers={data.chart.markers}
+          mode="stacked-bars"
+          label="Error occurrences over time"
+          series={data.chart.series.map((x) => ({ ...x, tone: x.source === "browser" ? "1" : "2" }))}
+        />
+      </div>
 
       {data.issues.length ? (
         <div className="table-wrap">
