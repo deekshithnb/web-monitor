@@ -1,55 +1,27 @@
 import { getStore } from "./db";
 import { deploysBetween, liveAt } from "./deploys";
-import { matchFilters, RANGES, type Filters, type RangeKey } from "./filters";
+import { matchFilters, type Filters } from "./filters";
 import { VITAL_NAMES, type VitalName } from "./insights";
 import { slowFiles } from "./performance";
 import { errorTitle } from "./format";
+import { bucketOf, timeline, type Series } from "./timeline";
 
-// The Metrics page: every panel is a time series over the same buckets, so
-// charts line up and one crosshair position means the same time everywhere.
-// Buckets are finer than the other pages' bar charts (60–96 per range).
-
-const STEP_MS: Record<RangeKey, number> = {
-  "1h": 60_000,
-  "24h": 15 * 60_000,
-  "7d": 2 * 3600_000,
-  "14d": 4 * 3600_000,
-};
+// The Metrics page: every panel is a time series over the same buckets
+// (lib/timeline.ts), so charts line up and one crosshair position means the
+// same time everywhere.
 
 const PERCENTILES = [0.5, 0.75, 0.9, 0.95] as const;
 const TOP_CALLS = 4;
 
-/** A chart series; `null` marks a bucket without samples (a gap, not zero). */
-export type Series = { name: string; values: (number | null)[] };
-
-/** Bucket start in ms; `shiftMs` moves earlier data into the current range. */
-const bucketOf = (step: number, shiftMs = 0) => {
-  const t = shiftMs ? { $add: [{ $toLong: "$ts" }, shiftMs] } : { $toLong: "$ts" };
-  return { $subtract: [t, { $mod: [t, step] }] };
-};
+export type { Series };
 
 export type Metrics = Awaited<ReturnType<typeof getMetrics>>;
 
 export async function getMetrics(filters: Filters) {
   const s = await getStore();
-  const step = STEP_MS[filters.range];
-  const rangeMs = RANGES[filters.range].ms;
+  const { step, times, bucket, series, rangeMs } = timeline(filters);
   const match = matchFilters(filters);
   const previous = matchFilters({ ...filters, from: new Date(filters.from.getTime() - rangeMs), to: filters.from });
-  const bucket = bucketOf(step);
-
-  const times: number[] = [];
-  for (let t = Math.floor(filters.from.getTime() / step) * step; t <= filters.to.getTime(); t += step) times.push(t);
-  const index = new Map(times.map((t, i) => [t, i]));
-  const empty = (fill: number | null = 0) => times.map(() => fill);
-  const series = (name: string, rows: { t: number; v: number | null }[], fill: number | null = 0): Series => {
-    const values = empty(fill);
-    for (const r of rows) {
-      const i = index.get(r.t);
-      if (i !== undefined) values[i] = r.v;
-    }
-    return { name, values };
-  };
 
   const [
     errorRows,

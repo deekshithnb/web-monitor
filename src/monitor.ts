@@ -11,9 +11,9 @@ import {
 // added before v2). Every setting is a data-* attribute on the script tag,
 // so the same tag works on a plain HTML site and through next/script.
 
-export const VERSION = "2.2.0";
+export const VERSION = "2.3.0";
 
-type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "click" | "resource";
+type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "click" | "resource" | "presence";
 
 type TelemetryEvent = {
   type: EventType;
@@ -338,6 +338,10 @@ function touchSession() {
 // ---------------------------------------------------------------------------
 // Queue and sending
 
+const PRESENCE_INTERVAL_MS = 60_000;
+// Switching tabs back and forth sends at most one extra ping per 15 seconds.
+const PRESENCE_MIN_GAP_MS = 15_000;
+
 const queue: TelemetryEvent[] = [];
 // Held while consent is pending, so the page view and early vitals are not lost.
 const MAX_PENDING = 200;
@@ -348,8 +352,10 @@ let active = false;
 
 const enqueue = (type: EventType, data: Record<string, unknown>) => {
   if (!active || consent === "denied") return;
-  touchSession();
-  if (type === "error" ? !sampledErrors : !session.sampled) return;
+  // A presence ping says "still on the page", not activity: it neither keeps
+  // the session alive nor follows performance sampling, so every visitor counts.
+  if (type !== "presence") touchSession();
+  if (type === "error" ? !sampledErrors : type !== "presence" && !session.sampled) return;
   if (consent === "pending" && queue.length >= MAX_PENDING) return;
   const event: TelemetryEvent = {
     type,
@@ -726,6 +732,20 @@ const init = () => {
       trackPageview();
     };
   }
+
+  // 7. Live visitors: a small ping when the page opens and every 60 seconds
+  // while the tab is visible, so the dashboard can count who is on the site
+  // right now. Only after consent, like everything else.
+  let lastPing = 0;
+  const ping = () => {
+    if (document.visibilityState !== "visible" || Date.now() - lastPing < PRESENCE_MIN_GAP_MS) return;
+    lastPing = Date.now();
+    enqueue("presence", { id: session.id });
+    flush();
+  };
+  ping();
+  setInterval(ping, PRESENCE_INTERVAL_MS);
+  document.addEventListener("visibilitychange", ping);
 
   // Send every 5 seconds and when the tab is hidden or closed.
   setInterval(flush, 5000);

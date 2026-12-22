@@ -17,6 +17,7 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 - Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
 - A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#35-request-traces))
+- Live visitors: a small ping every 60 seconds while a tab is visible (every visitor, whatever the sample rate), for the **Live now** count on the home page
 - Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
 - Releases and deploys: each release compared with the previous one, deploy markers on the charts, and a "bad release" alert; deploys are detected from the data and can be reported by any pipeline ([docs/deploys.md](docs/deploys.md))
 - Alerts: new issue, issue came back, error spike, slow pages, failing upstream calls and bad releases, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
@@ -182,16 +183,16 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 
 | Path | Purpose | Login |
 | --- | --- | --- |
-| `/` | Overview dashboard | Yes |
+| `/` | Overview dashboard, with **Live now**: visitors active in the last 2 minutes and the pages they are on, updated every 60 seconds | Yes |
 | `/metrics` | Dashboard panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
-| `/issues` | Error groups: filter by status, source and text; sort; page | Yes |
+| `/issues` | Error groups: filter by status, source and text; sort; page. An **errors over time** chart (browser and server stacked, deploy markers) follows every filter and the status tab | Yes |
 | `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
 | `/activity` | Who resolved, ignored or reopened issues, changed alert rules or channels, and signed in; filter by kind | Yes |
 | `/sessions` | Visitor sessions: entry and exit page, pages, clicks, errors, length; filter by errors, rage clicks or a visited page | Yes |
 | `/sessions/<id>` | One session as a timeline of page views, clicks, failed requests, poor vitals and errors | Yes |
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
-| `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace | Yes |
+| `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace. A **log lines over time** chart, stacked by level (errors, warnings, info, debug), follows the filters, e.g. Level: Errors + Source: Server for server errors over time | Yes |
 | `/performance` | Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
 | `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
@@ -200,6 +201,7 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
+| `GET /api/live` | Live visitor count for the home page (`?env=`) | Yes |
 | `POST /api/deploys` | Deploy reports from pipelines (`scripts/mark-deploy.mjs`): commit, branch, author, link ([docs/deploys.md](docs/deploys.md#post-apideploys)) | `INGEST_KEY` |
 | `GET/POST /api/alerts/check` | Runs the alert checks, for schedulers ([docs/alerts.md](docs/alerts.md#how-checks-run)) | `CRON_SECRET` |
 | `PUT/GET/DELETE /api/sourcemaps?app=&release=[&path=]` | Uploads, lists or deletes a release's source maps (`kit/scripts/upload-sourcemaps.mjs`) | `SOURCEMAP_KEY` |
@@ -706,6 +708,8 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 │   ├── ingest.ts             # Body parsing, normalization, fingerprints, writes
 │   ├── overview.ts           # Overview aggregations
 │   ├── metrics.ts            # Time series for the Metrics dashboard
+│   ├── timeline.ts           # Shared chart buckets (Metrics, Logs, Issues)
+│   ├── live.ts               # Live visitor count
 │   ├── issues.ts             # Issue list, detail and status queries
 │   ├── sessions.ts           # Session list, session timeline, steps before an error
 │   ├── alerts/               # Rule kinds, checks, delivery (Slack, email, webhook), runner with lock

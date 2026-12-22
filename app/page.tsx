@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
+import { LiveNow } from "@/components/LiveNow";
 import { Header, Stat, StorageError, Table } from "@/components/ui";
 import { storageLimitBytes } from "@/lib/config";
 import { NO_FILTER_OPTIONS } from "@/lib/db";
 import { filterParams, parseFilters } from "@/lib/filters";
 import { errorTitle, formatBytes, formatCount, formatMs, formatTime, formatVital } from "@/lib/format";
 import { healthScore, suggestions, VITAL_NAMES } from "@/lib/insights";
+import { getLiveNow, type LiveNow as LiveData } from "@/lib/live";
 import { getOverview, type Overview } from "@/lib/overview";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +20,11 @@ export default async function OverviewPage({
 }) {
   const filters = parseFilters(await searchParams);
   let overview: Overview | null = null;
+  let live: LiveData | null = null;
   let loadError: string | null = null;
   try {
-    overview = await getOverview(filters);
+    // The live count is optional: the page still loads if it fails.
+    [overview, live] = await Promise.all([getOverview(filters), getLiveNow(filters.env).catch(() => null)]);
   } catch (err) {
     console.error("Failed to load overview:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -34,7 +38,14 @@ export default async function OverviewPage({
       <FilterBar filters={filters} options={overview?.filterOptions ?? NO_FILTER_OPTIONS}>
         <AutoRefresh />
       </FilterBar>
-      {overview ? <OverviewBody o={overview} filterQuery={filterQuery} /> : <StorageError message={loadError} />}
+      {overview ? (
+        <>
+          <LiveNow initial={live} env={filters.env} />
+          <OverviewBody o={overview} filterQuery={filterQuery} />
+        </>
+      ) : (
+        <StorageError message={loadError} />
+      )}
     </div>
   );
 }

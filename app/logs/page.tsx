@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
-import { BarChart, Header, StorageError } from "@/components/ui";
+import { TimeSeries, type Tone } from "@/components/charts/TimeSeries";
+import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatBucket, formatCount, formatTime } from "@/lib/format";
+import { formatCount, formatTime } from "@/lib/format";
 import {
   LEVEL_OPTIONS,
   listLogs,
@@ -13,8 +14,11 @@ import {
   type LogList,
   type LogListParams,
 } from "@/lib/logs";
+import type { LogLevel } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+const LEVEL_TONES: Record<LogLevel, Tone> = { error: "poor", warn: "warn", info: "1", debug: "prev" };
 export const metadata = { title: "Logs" };
 
 function logsHref(p: LogListParams, page: number) {
@@ -93,7 +97,18 @@ function LogSection({ data, p }: { data: LogList; p: LogListParams }) {
       <h2>
         Log lines <span className="muted">{formatCount(data.total)}</span>
       </h2>
-      {data.total ? <BarChart buckets={data.chart} label="Log lines over time" formatBucket={formatBucket(p.filters.range)} /> : null}
+      {data.total ? (
+        <div className="dash-chart">
+          <TimeSeries
+            times={data.chart.times}
+            stepMs={data.chart.stepMs}
+            markers={data.chart.markers}
+            mode="stacked-bars"
+            label="Log lines over time, by level"
+            series={data.chart.series.map((s) => ({ ...s, tone: LEVEL_TONES[s.level] }))}
+          />
+        </div>
+      ) : null}
       {data.logs.length ? (
         <div role="list">
           {data.logs.map(({ attrs: { stack, ...attrs } = {}, ...l }) => (

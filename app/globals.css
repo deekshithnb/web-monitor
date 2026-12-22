@@ -965,7 +965,8 @@ button.link-button {
   max-width: 1600px;
 }
 
-.dash {
+.dash,
+.dash-chart {
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
@@ -983,14 +984,24 @@ button.link-button {
   --q4: #184f95;
   --grid: #e9ebef;
   --axis: #c3c7cf;
+}
+
+.dash {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 12px;
 }
 
+/* A single chart outside the Metrics grid (Logs, Issues). */
+.dash-chart {
+  position: relative;
+  margin: 4px 0 16px;
+}
+
 @media (prefers-color-scheme: dark) {
-  .dash {
+  .dash,
+  .dash-chart {
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -1758,4 +1769,78 @@ a.panel-stat:hover {
   flex-wrap: wrap;
   gap: 4px 12px;
   align-items: baseline;
+}
+
+/* Live now (home page) */
+
+.live {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.live-main {
+  min-width: 200px;
+}
+
+.live-number {
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--good);
+  vertical-align: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot {
+    animation: live-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.live-pages {
+  flex: 1;
+  min-width: 200px;
+  max-width: 420px;
+}
+
+.live-pages ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.live-pages li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.live-pages .truncate {
+  min-width: 0;
+}
+
+.chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 6px;
 }

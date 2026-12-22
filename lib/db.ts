@@ -6,6 +6,7 @@ import type {
   AlertStateDoc,
   AuditDoc,
   DeployDoc,
+  PresenceDoc,
   ErrorDoc,
   EventDoc,
   IssueDoc,
@@ -28,6 +29,7 @@ export type Store = {
   alertState: Collection<AlertStateDoc>;
   audit: Collection<AuditDoc>;
   deploys: Collection<DeployDoc>;
+  presence: Collection<PresenceDoc>;
 };
 
 /** Alert history is kept longer than telemetry, to compare incidents. */
@@ -75,6 +77,7 @@ async function connect(): Promise<Store> {
     alertState: db.collection("alert_state"),
     audit: db.collection("audit_log"),
     deploys: db.collection("deploys"),
+    presence: db.collection("presence"),
   };
   await ensureIndexes(store);
   return store;
@@ -146,6 +149,8 @@ async function ensureIndexes(s: Store) {
     // One document per release; kept a year so release history outlives the telemetry.
     s.deploys.createIndex({ app: 1, env: 1, release: 1 }, { unique: true }),
     s.deploys.createIndex({ createdAt: 1 }, { expireAfterSeconds: AUDIT_DAYS * 86400 }),
+    // Live visitors: kept a few minutes after their last ping; also serves the live count.
+    s.presence.createIndex({ lastSeen: 1 }, { expireAfterSeconds: 600 }),
     ...EXPIRING.map((name) => ensureTtl(s.db, name, ttlSeconds)),
   ]);
 }
