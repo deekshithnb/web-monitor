@@ -11,9 +11,9 @@ import {
 // added before v2). Every setting is a data-* attribute on the script tag,
 // so the same tag works on a plain HTML site and through next/script.
 
-export const VERSION = "2.5.0";
+export const VERSION = "2.6.0";
 
-type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "resource" | "presence";
+type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "resource" | "presence" | "pageload";
 
 type TelemetryEvent = {
   type: EventType;
@@ -479,6 +479,22 @@ const init = () => {
   onINP(recordVital);
   onFCP(recordVital);
   onTTFB(recordVital);
+
+  // 1b. Page load time: how long the browser took to load this page, from
+  // its own navigation timing (DOMContentLoaded and the end of the load
+  // event). Only full page loads have one; client-side route changes do not.
+  const recordPageLoad = () => {
+    const nav = performance.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined;
+    if (!nav || !(nav.loadEventEnd > 0)) return;
+    enqueue("pageload", {
+      load: Math.round(nav.loadEventEnd),
+      domContentLoaded: Math.round(nav.domContentLoadedEventEnd),
+      navigationType: nav.type,
+    });
+  };
+  // loadEventEnd is only set once the load handlers have finished.
+  if (document.readyState === "complete") setTimeout(recordPageLoad, 0);
+  else window.addEventListener("load", () => setTimeout(recordPageLoad, 0), { once: true });
 
   // 2. Main-thread long tasks (>50 ms)
   if ("PerformanceObserver" in window && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {

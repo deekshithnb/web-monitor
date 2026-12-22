@@ -9,16 +9,15 @@ export async function ingest(items: Record<string, unknown>[]) {
   return batch;
 }
 
-type Opts = { app?: string; env?: string; release?: string; url?: string; ts?: number; sessionId?: string };
+type Opts = { app?: string; env?: string; release?: string; url?: string; ts?: number };
 
-const base = ({ app = "shop", env = "production", release = "1.0.0", url = "/", ts = Date.now(), sessionId }: Opts) => ({
+const base = ({ app = "shop", env = "production", release = "1.0.0", url = "/", ts = Date.now() }: Opts) => ({
   appId: app,
   env,
   release,
   host: "shop.test",
   url,
   ts,
-  ...(sessionId ? { sessionId } : {}),
 });
 
 export const pageview = (o: Opts = {}) => ({ ...base(o), type: "pageview", data: { browser: "Chrome 131", os: "Windows" } });
@@ -45,5 +44,5 @@ export const upstreamCall = (name: string, ok: boolean, o: Opts = {}) => ({
 
 export const serverLog = (level: string, message: string, o: Opts = {}) => ({ ...base(o), type: "server-log", data: { level, message } });
 
-/** A 32-character id, as the browser script makes. */
+/** A 32-character id, as the browser script makes for the live visitor ping. */
 export const sid = (n: number) => n.toString(16).padStart(32, "0");

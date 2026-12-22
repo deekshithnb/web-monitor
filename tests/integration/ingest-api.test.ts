@@ -114,9 +114,19 @@ describe("releases and live visitors", () => {
     expect((await db.store.deploys.findOne({ release: "2.0.0" }))?.firstSeenAt).toEqual(first?.firstSeenAt);
   });
 
-  it("counts a visitor from their pings and other browser items", async () => {
-    await ingest([pageview({ sessionId: sid(1), url: "/cart" }), { ...pageview(), type: "presence", data: { id: sid(2) } }]);
+  it("counts live visitors from their pings only", async () => {
+    await ingest([pageview({ url: "/cart" }), { ...pageview({ url: "/" }), type: "presence", data: { id: sid(2) } }]);
     const presence = await db.store.presence.find().toArray();
-    expect(presence.map((p) => p.route).sort()).toEqual(["/", "/cart"]);
+    expect(presence.map((p) => p.route)).toEqual(["/"]);
+  });
+
+  it("drops session ids and clicks sent by older script versions", async () => {
+    await ingest([
+      { ...pageview(), sessionId: sid(9) },
+      { ...pageview(), type: "click", sessionId: sid(9), data: { selector: "button#buy", text: "Buy" } },
+    ]);
+    const events = await db.store.events.find().toArray();
+    expect(events.map((e) => e.type)).toEqual(["pageview"]);
+    expect(JSON.stringify(events)).not.toContain(sid(9));
   });
 });

@@ -123,11 +123,11 @@ describe("alert rules", () => {
     await addRule("bad_release");
     // Release names unused by other tests: ingest remembers in memory which
     // releases it has recorded, and the database is emptied between tests.
-    const healthy = Array.from({ length: 60 }, (_, i) => ({ type: "pageview", appId: "shop", env: "production", release: "7.0.0", url: "/", ts: Date.now() - 20 * MIN, sessionId: sid(i + 1), data: {} }));
-    await ingest([...healthy, browserError("old bug", { release: "7.0.0", ts: Date.now() - 20 * MIN, sessionId: sid(1) })]);
+    const healthy = Array.from({ length: 60 }, (_, i) => ({ type: "pageview", appId: "shop", env: "production", release: "7.0.0", url: "/", ts: Date.now() - 20 * MIN, data: {} }));
+    await ingest([...healthy, browserError("old bug", { release: "7.0.0", ts: Date.now() - 20 * MIN })]);
     await db.store.deploys.updateOne({ release: "7.0.0" }, { $set: { firstSeenAt: ago(20 * MIN) } });
-    const bad = Array.from({ length: 60 }, (_, i) => ({ type: "pageview", appId: "shop", env: "production", release: "7.1.0", url: "/", sessionId: sid(1000 + i), ts: Date.now(), data: {} }));
-    await ingest([...bad, ...Array.from({ length: 15 }, (_, i) => browserError("new bug", { release: "7.1.0", sessionId: sid(1000 + i) }))]);
+    const bad = Array.from({ length: 60 }, (_, i) => ({ type: "pageview", appId: "shop", env: "production", release: "7.1.0", url: "/", ts: Date.now(), data: {} }));
+    await ingest([...bad, ...Array.from({ length: 15 }, (_, i) => browserError("new bug", { release: "7.1.0" }))]);
     await run();
     const alert = received.find((h) => h.body.kind === "bad_release");
     expect(alert?.body.title).toBe("Bad release: 7.1.0 (shop, production)");

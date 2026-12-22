@@ -101,6 +101,29 @@ describe("normalize: browser script items", () => {
     expect(b.events[0]).toMatchObject({ type: "resource", name: "/img/hero.jpg", durationMs: 1800, value: 900000 });
   });
 
+  it("stores full page load times with DOMContentLoaded and the navigation type", () => {
+    const b = normalize([browser("pageload", { load: 2345.6, domContentLoaded: 1200.4, navigationType: "reload" })], {});
+    expect(b.events).toHaveLength(1);
+    expect(b.events[0]).toMatchObject({ type: "pageload", route: "/cart", durationMs: 2346, data: { domContentLoaded: 1200, navigationType: "reload" } });
+  });
+
+  it("rejects impossible page load times and drops bad details", () => {
+    const b = normalize(
+      [
+        browser("pageload", { load: 0 }),
+        browser("pageload", { load: -5 }),
+        browser("pageload", { load: 11 * 60_000 }),
+        browser("pageload", { load: "fast" }),
+        browser("pageload", { load: 900, domContentLoaded: 5000, navigationType: "teleport" }),
+      ],
+      {},
+    );
+    expect(b.events).toHaveLength(1);
+    expect(b.events[0].durationMs).toBe(900);
+    // DOMContentLoaded cannot come after the load event; unknown navigation types are dropped.
+    expect(b.events[0].data).toBeUndefined();
+  });
+
   it("turns presence pings into live visitors without storing an event", () => {
     const b = normalize([browser("presence", { id: "abcdef0123456789abcdef0123456789" })], {});
     expect(b.events).toHaveLength(0);

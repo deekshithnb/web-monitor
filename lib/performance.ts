@@ -12,7 +12,7 @@ const TOP_LIMIT = 8;
 const p75Of = (input: string) => ({ $percentile: { input, p: [0.75], method: "approximate" } });
 const firstValue = (v: unknown) => (Array.isArray(v) && typeof v[0] === "number" ? v[0] : null);
 
-const SORTS = { views: "Most viewed", worst: "Slowest first" } as const;
+const SORTS = { views: "Most viewed", worst: "Slowest first", load: "Slowest load first" } as const;
 export type RouteSort = keyof typeof SORTS;
 export const SORT_OPTIONS = Object.entries(SORTS) as [RouteSort, string][];
 
@@ -139,16 +139,44 @@ export async function slowFiles(match: object, limit: number): Promise<SlowFile[
     .slice(0, limit);
 }
 
+/** Full page load time (end of the load event), p75 over the range. */
+export type PageLoad = { p75: number | null; domContentLoaded: number | null; samples: number };
+
 export type RouteRow = {
   route: string;
   views: number;
   vitals: Partial<Record<VitalName, { p75: number; samples: number; rating: Rating }>>;
+  load?: PageLoad;
 };
+
+/** Page load time p75 (and DOMContentLoaded p75), grouped by route or over everything. */
+async function pageLoads(match: object, byRoute: boolean) {
+  const s = await getStore();
+  return s.events
+    .aggregate<{ _id: string | null; p75: number[]; dcl: number[]; samples: number }>([
+      { $match: { ...match, type: "pageload" } },
+      {
+        $group: {
+          _id: byRoute ? "$route" : null,
+          p75: p75Of("$durationMs"),
+          dcl: p75Of("$data.domContentLoaded"),
+          samples: { $sum: 1 },
+        },
+      },
+    ])
+    .toArray();
+}
+
+const toPageLoad = (r: { p75: number[]; dcl: number[]; samples: number } | undefined): PageLoad => ({
+  p75: firstValue(r?.p75),
+  domContentLoaded: firstValue(r?.dcl),
+  samples: r?.samples ?? 0,
+});
 
 export async function getPerformance(p: PerformanceParams) {
   const s = await getStore();
   const match = matchFilters(p.filters);
-  const [summary, trend, vitalRows, viewRows] = await Promise.all([
+  const [summary, trend, vitalRows, viewRows, loadRows, loadTotal] = await Promise.all([
     vitalSummaries(match),
     vitalTrend(match, p.filters, p.vital),
     s.events
@@ -163,6 +191,8 @@ export async function getPerformance(p: PerformanceParams) {
         { $group: { _id: "$route", views: { $sum: 1 } } },
       ])
       .toArray(),
+    pageLoads(match, true),
+    pageLoads(match, false),
   ]);
 
   const routes = new Map<string, RouteRow>();
@@ -177,13 +207,16 @@ export async function getPerformance(p: PerformanceParams) {
     const p75 = firstValue(v.p75);
     if (p75 !== null) row(v._id.route).vitals[v._id.name] = { p75, samples: v.samples, rating: rate(v._id.name, p75) };
   }
+  for (const l of loadRows) row(l._id).load = toPageLoad(l);
 
   const list = [...routes.values()].sort((a, b) =>
     p.sort === "worst"
       ? (b.vitals[p.vital]?.p75 ?? -1) - (a.vitals[p.vital]?.p75 ?? -1) || b.views - a.views
-      : b.views - a.views,
+      : p.sort === "load"
+        ? (b.load?.p75 ?? -1) - (a.load?.p75 ?? -1) || b.views - a.views
+        : b.views - a.views,
   );
-  return { summary, trend, routes: list.slice(0, ROUTE_LIMIT), totalRoutes: list.length };
+  return { summary, trend, load: toPageLoad(loadTotal[0]), routes: list.slice(0, ROUTE_LIMIT), totalRoutes: list.length };
 }
 
 export type Performance = Awaited<ReturnType<typeof getPerformance>>;
@@ -203,7 +236,7 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
     ...matchFilters(p.filters),
     ...(p.route === "/" ? { $or: [{ route: "/" }, { route: { $exists: false } }] } : { route: p.route }),
   };
-  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows, files] = await Promise.all([
+  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows, files, loadRows] = await Promise.all([
     vitalSummaries(match),
     vitalTrend(match, p.filters, p.vital),
     s.events.countDocuments({ ...match, type: "pageview" }),
@@ -257,11 +290,13 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
       ])
       .toArray(),
     slowFiles(match, 10),
+    pageLoads(match, false),
   ]);
 
   return {
     route: p.route,
     files,
+    load: toPageLoad(loadRows[0]),
     summary,
     trend,
     views,

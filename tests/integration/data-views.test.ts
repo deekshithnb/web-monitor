@@ -4,8 +4,8 @@ import { listIssues, parseIssueParams } from "@/lib/issues";
 import { getLiveNow } from "@/lib/live";
 import { listLogs, parseLogParams } from "@/lib/logs";
 import { getMetrics } from "@/lib/metrics";
+import { getPerformance, getRoutePerformance, parsePerformanceParams } from "@/lib/performance";
 import { releaseDetail, releaseHealth } from "@/lib/releases";
-import { listSessions, parseSessionParams } from "@/lib/sessions";
 import { createStackResolver, saveSourceMap, SourceMapError } from "@/lib/sourcemaps";
 import { ago, MIN, useTestDb } from "../helpers/db";
 import { browserError, ingest, pageview, serverError, serverLog, sid, vital } from "../helpers/seed";
@@ -73,11 +73,11 @@ describe("Live now", () => {
 
 describe("Releases", () => {
   it("lists releases newest first with their comparison", async () => {
-    await ingest(Array.from({ length: 60 }, (_, i) => pageview({ release: "3.0.0", sessionId: sid(i + 1), ts: Date.now() - 20 * MIN })));
+    await ingest(Array.from({ length: 60 }, (_, i) => pageview({ release: "3.0.0", ts: Date.now() - 20 * MIN })));
     await db.store.deploys.updateOne({ release: "3.0.0" }, { $set: { firstSeenAt: ago(20 * MIN) } });
     await ingest([
-      ...Array.from({ length: 60 }, (_, i) => pageview({ release: "3.1.0", sessionId: sid(100 + i) })),
-      ...Array.from({ length: 12 }, (_, i) => browserError("regression", { release: "3.1.0", sessionId: sid(100 + i) })),
+      ...Array.from({ length: 60 }, (_, i) => pageview({ release: "3.1.0" })),
+      ...Array.from({ length: 12 }, (_, i) => browserError("regression", { release: "3.1.0" })),
     ]);
     const rows = await releaseHealth("all");
     expect(rows.map((r) => r.deploy.release)).toEqual(["3.1.0", "3.0.0"]);
@@ -90,14 +90,40 @@ describe("Releases", () => {
   });
 });
 
-describe("Sessions", () => {
-  it("lists sessions with their pages and errors", async () => {
-    await ingest([pageview({ sessionId: sid(7), url: "/" }), pageview({ sessionId: sid(7), url: "/cart" }), browserError("cart bug", { sessionId: sid(7), url: "/cart" }), pageview({ sessionId: sid(8) })]);
-    const list = await listSessions(parseSessionParams({ range: "24h" }));
-    expect(list.total).toBe(2);
-    const withErrors = await listSessions(parseSessionParams({ range: "24h", show: "errors" }));
-    expect(withErrors.sessions.map((s) => s.id)).toEqual([sid(7)]);
-    expect(withErrors.sessions[0]).toMatchObject({ pages: 2, errors: 1 });
+describe("Performance: page load time", () => {
+  const pageload = (url: string, load: number, domContentLoaded: number) => ({ ...pageview({ url }), type: "pageload", data: { load, domContentLoaded, navigationType: "navigate" } });
+
+  it("shows each route's load time p75 and sorts by it", async () => {
+    await ingest([
+      ...[1000, 2000, 3000, 4000, 5000].map((ms) => pageload("/cart", ms, ms / 2)),
+      ...Array.from({ length: 4 }, () => pageload("/", 800, 400)),
+      pageview({ url: "/cart" }),
+      pageview({ url: "/about" }),
+    ]);
+    const perf = await getPerformance(parsePerformanceParams({ range: "24h" }));
+    const byRoute = Object.fromEntries(perf.routes.map((r) => [r.route, r]));
+    expect(byRoute["/cart"].load).toEqual({ p75: 4000, domContentLoaded: 2000, samples: 5 });
+    expect(byRoute["/"].load).toEqual({ p75: 800, domContentLoaded: 400, samples: 4 });
+    // A route with page views but no measured load has no load time.
+    expect(byRoute["/about"].load).toBeUndefined();
+    // Site-wide: all nine loads together.
+    expect(perf.load.samples).toBe(9);
+    expect(perf.load.p75).toBe(3000);
+
+    const slowest = await getPerformance(parsePerformanceParams({ range: "24h", sort: "load" }));
+    expect(slowest.routes.map((r) => r.route)).toEqual(["/cart", "/", "/about"]);
+  });
+
+  it("shows one route's load time on its page", async () => {
+    await ingest([pageload("/checkout", 3200, 1500), pageload("/checkout", 3200, 1500), pageload("/", 900, 300)]);
+    const route = await getRoutePerformance({ ...parsePerformanceParams({ range: "24h" }), route: "/checkout" });
+    expect(route.load).toEqual({ p75: 3200, domContentLoaded: 1500, samples: 2 });
+  });
+
+  it("follows the time range", async () => {
+    await ingest([pageload("/old", 5000, 2000), { ...pageload("/old", 5000, 2000), ts: Date.now() - 3 * 3_600_000 }]);
+    expect((await getPerformance(parsePerformanceParams({ range: "1h" }))).load.samples).toBe(1);
+    expect((await getPerformance(parsePerformanceParams({ range: "24h" }))).load.samples).toBe(2);
   });
 });
 

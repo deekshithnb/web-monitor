@@ -57,6 +57,8 @@ function RouteBody({ data, p }: { data: RoutePerformance; p: PerformanceParams }
     <>
       <section className="grid" aria-label="Summary">
         <FactCard label="Page views" value={formatCount(data.views)} />
+        <FactCard label="Page load p75" value={formatMs(data.load.p75)} />
+        <FactCard label="DOMContentLoaded p75" value={formatMs(data.load.domContentLoaded)} />
         <FactCard label="Long tasks" value={formatCount(data.longTasks.count)} />
         <FactCard label="Blocking time" value={formatMs(data.longTasks.blockingMs)} />
         <FactCard label="Long task p75" value={formatMs(data.longTasks.p75)} />

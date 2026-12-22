@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { liveAt, parseDeployInput } from "@/lib/deploys";
-import { compareReleases, percent, type ReleaseStats } from "@/lib/releases";
+import { compareReleases, formatRate, percent, type ReleaseStats } from "@/lib/releases";
 
 const stats = (over: Partial<ReleaseStats> = {}): ReleaseStats => ({
-  sessions: 0,
   pageViews: 0,
   errors: 0,
-  errorSessions: 0,
   serverErrors: 0,
   requests: 0,
   failedRequests: 0,
@@ -19,51 +17,66 @@ const stats = (over: Partial<ReleaseStats> = {}): ReleaseStats => ({
 
 describe("compareReleases", () => {
   it("is too early before enough traffic", () => {
-    expect(compareReleases(stats({ sessions: 10, errorSessions: 5 }), stats({ sessions: 100, errorSessions: 1 })).verdict).toBe("early");
+    expect(compareReleases(stats({ pageViews: 10, errors: 5 }), stats({ pageViews: 100, errors: 1 })).verdict).toBe("early");
   });
 
-  it("marks a release worse when its error rate doubles and passes the minimum", () => {
-    const c = compareReleases(stats({ sessions: 80, errorSessions: 16 }), stats({ sessions: 80, errorSessions: 2 }));
+  it("marks a release worse when browser errors per page view double and pass the minimum", () => {
+    const c = compareReleases(stats({ pageViews: 80, errors: 16 }), stats({ pageViews: 80, errors: 2 }));
     expect(c.verdict).toBe("worse");
-    expect(c.basis).toBe("sessions");
+    expect(c.basis).toBe("pageviews");
     expect(c.rate).toBeCloseTo(0.2);
     expect(c.previousRate).toBeCloseTo(0.025);
-    expect(c.reasons[0]).toContain("8.0×");
+    expect(c.reasons[0]).toBe("20.0 browser errors per 100 page views, against 2.5 before (8.0×)");
+  });
+
+  it("counts only browser errors per page view", () => {
+    // Server errors do not raise the page view rate.
+    const c = compareReleases(stats({ pageViews: 100, errors: 40, serverErrors: 39 }), stats({ pageViews: 100, errors: 1 }));
+    expect(c.rate).toBeCloseTo(0.01);
+    expect(c.verdict).toBe("same");
   });
 
   it("does not alert on tiny rates even when they double", () => {
-    // 0.2% → 0.4%: doubled, but below the 1% minimum.
-    const c = compareReleases(stats({ sessions: 1000, errorSessions: 4 }), stats({ sessions: 1000, errorSessions: 2 }));
+    // 0.2 → 0.4 per 100 page views: doubled, but below the 1 per 100 minimum.
+    const c = compareReleases(stats({ pageViews: 1000, errors: 4 }), stats({ pageViews: 1000, errors: 2 }));
     expect(c.verdict).not.toBe("worse");
   });
 
   it("marks a release worse for many new issues alone", () => {
-    const c = compareReleases(stats({ sessions: 80, errorSessions: 1, newIssues: 6 }), stats({ sessions: 80, errorSessions: 1 }));
+    const c = compareReleases(stats({ pageViews: 80, errors: 1, newIssues: 6 }), stats({ pageViews: 80, errors: 1 }));
     expect(c.verdict).toBe("worse");
     expect(c.reasons.join(" ")).toContain("6 new issues");
   });
 
   it("marks a release better when errors drop by a third or more", () => {
-    expect(compareReleases(stats({ sessions: 100, errorSessions: 2 }), stats({ sessions: 100, errorSessions: 10 })).verdict).toBe("better");
+    expect(compareReleases(stats({ pageViews: 100, errors: 2 }), stats({ pageViews: 100, errors: 10 })).verdict).toBe("better");
   });
 
-  it("uses server requests for apps without browser sessions", () => {
+  it("uses server requests for apps without browser data", () => {
     const c = compareReleases(stats({ requests: 200, serverErrors: 40 }), stats({ requests: 200, serverErrors: 4 }));
     expect(c.basis).toBe("requests");
     expect(c.verdict).toBe("worse");
   });
 
-  it("does not compare a session rate with a request rate", () => {
-    const c = compareReleases(stats({ sessions: 100, errorSessions: 30 }), stats({ requests: 100, serverErrors: 1 }));
+  it("does not compare a page view rate with a request rate", () => {
+    const c = compareReleases(stats({ pageViews: 100, errors: 30 }), stats({ requests: 100, serverErrors: 1 }));
     expect(c.previousRate).toBeNull();
     expect(c.verdict).toBe("same");
   });
 
   it("follows custom thresholds", () => {
-    const cur = stats({ sessions: 80, errorSessions: 6 });
-    const prev = stats({ sessions: 80, errorSessions: 4 });
+    const cur = stats({ pageViews: 80, errors: 6 });
+    const prev = stats({ pageViews: 80, errors: 4 });
     expect(compareReleases(cur, prev).verdict).not.toBe("worse");
     expect(compareReleases(cur, prev, { factor: 1, minRatePercent: 1 }).verdict).toBe("worse");
+  });
+});
+
+describe("formatRate", () => {
+  it("shows page view rates per 100 page views and request rates as a share", () => {
+    expect(formatRate("pageviews", 0.031)).toBe("3.1 per 100 page views");
+    expect(formatRate("requests", 0.2)).toBe("20%");
+    expect(formatRate(null, null)).toBe("—");
   });
 });
 

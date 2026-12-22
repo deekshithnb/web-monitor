@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // own script-tag settings; sends are captured from fetch (sendBeacon is
 // absent, so the script falls back to fetch).
 
-type Sent = { type: string; url: string; data: Record<string, unknown>; sessionId?: string; appId: string; release?: string };
+type Sent = { type: string; url: string; data: Record<string, unknown>; appId: string; release?: string };
 const ENDPOINT = "http://monitor.test/ingest";
 
 let batches: { key?: string; events: Sent[] }[] = [];
@@ -128,28 +128,46 @@ describe("browser script", () => {
     expect(failed?.data).toMatchObject({ status: 502, traceId: tp!.split("-")[1] });
   });
 
-  it("records clicks by element and label, never typed text, and respects private areas", async () => {
-    await load();
-    document.body.innerHTML = `<button id="buy">Add to cart</button><input id="q" name="q" value="secret search"><div data-monitor-private><button id="me">Hi Jane</button></div>`;
-    document.getElementById("buy")!.click();
-    document.getElementById("q")!.click();
-    document.getElementById("me")!.click();
-    await send();
-    const clicks = ofType("click").map((e) => e.data);
-    expect(clicks[0]).toMatchObject({ selector: "button#buy", text: "Add to cart" });
-    expect(JSON.stringify(clicks)).not.toContain("secret search");
-    expect(JSON.stringify(clicks)).not.toContain("Jane");
-  });
-
-  it("keeps one session id across page loads", async () => {
+  it("keeps one tab id for live pings across page loads, and stores nothing else", async () => {
     await load();
     await send();
-    const first = ofType("pageview")[0].sessionId;
+    const first = ofType("presence")[0].data.id;
     expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(sessionStorage.getItem("web-monitor-tab")).toBe(first);
     batches = [];
     await load();
     await send();
-    expect(ofType("pageview")[0].sessionId).toBe(first);
+    expect(ofType("presence")[0].data.id).toBe(first);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("sends no session ids or clicks, even with the old data-sessions setting", async () => {
+    await load({ "data-sessions": "true" });
+    document.body.innerHTML = `<button id="buy">Add to cart</button>`;
+    document.getElementById("buy")!.click();
+    await send();
+    expect(ofType("click")).toHaveLength(0);
+    expect(events().some((e) => "sessionId" in e)).toBe(false);
+  });
+
+  it("sends the page load time once the load event has finished", async () => {
+    vi.spyOn(performance, "getEntriesByType").mockImplementation((type: string) =>
+      type === "navigation" ? ([{ loadEventEnd: 1834.6, domContentLoadedEventEnd: 912.2, type: "navigate" }] as unknown as PerformanceEntryList) : [],
+    );
+    await load();
+    await new Promise((r) => setTimeout(r, 5));
+    await send();
+    const loads = ofType("pageload");
+    expect(loads).toHaveLength(1);
+    expect(loads[0]).toMatchObject({ url: "/cart", data: { load: 1835, domContentLoaded: 912, navigationType: "navigate" } });
+  });
+
+  it("sends no page load time when the browser has none", async () => {
+    vi.spyOn(performance, "getEntriesByType").mockImplementation(() => [{ loadEventEnd: 0 }] as unknown as PerformanceEntryList);
+    await load();
+    await new Promise((r) => setTimeout(r, 5));
+    await send();
+    expect(ofType("pageload")).toHaveLength(0);
   });
 
   it("stays silent for bots", async () => {
