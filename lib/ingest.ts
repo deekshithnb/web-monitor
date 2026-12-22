@@ -20,7 +20,8 @@ const LOG_LEVELS = new Set<LogLevel>(["debug", "info", "warn", "error"]);
 const TRACE_ID = /^(?!0{32})[0-9a-f]{32}$/;
 const SPAN_ID = /^(?!0{16})[0-9a-f]{16}$/;
 // Random ids from the browser script; anything else is dropped.
-const SESSION_ID = /^[0-9a-zA-Z_-]{8,64}$/;
+// The live visitor ping's random page id.
+const PRESENCE_ID = /^[0-9a-zA-Z_-]{8,64}$/;
 
 type Obj = Record<string, unknown>;
 
@@ -79,7 +80,6 @@ function base(raw: Obj, defaults: Defaults, source: Source) {
     source,
     ts: toDate(raw.ts),
     host: str(raw.host),
-    sessionId: id(raw.sessionId, SESSION_ID),
   };
 }
 
@@ -88,11 +88,10 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const source: Source = typeof raw.type === "string" && raw.type.startsWith("server-") ? "server" : "browser";
   const ctx = { ...base(raw, defaults, source), route: route(raw.url) };
 
-  // Anything a browser sends means its visitor is on the site now; the
-  // script also sends a "presence" ping every minute while the tab is visible.
-  // A visitor is counted by session id, or by the ping's own id when the site
-  // turned sessions off.
-  const presenceId = ctx.sessionId ?? (raw.type === "presence" ? id(data.id, SESSION_ID) : undefined);
+  // The script sends a "presence" ping when a page opens and every minute
+  // while its tab is visible; each open page counts as a live visitor.
+  // Session ids and clicks from older script versions are not stored.
+  const presenceId = raw.type === "presence" ? id(data.id, PRESENCE_ID) : undefined;
   if (source === "browser" && presenceId) batch.presence.push({ app: ctx.app, env: ctx.env, id: presenceId, route: ctx.route });
 
   switch (raw.type) {
@@ -112,23 +111,6 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
         data: obj({ referrer: data.referrer, browser: str(data.browser, 50), os: str(data.os, 50) }),
       });
       return;
-    case "click": {
-      const selector = str(data.selector, 120);
-      if (!selector) return;
-      const count = num(data.count);
-      batch.events.push({
-        ...ctx,
-        type: "click",
-        name: selector,
-        data: obj({
-          text: str(data.text, 40),
-          href: route(data.href),
-          count: count && count > 1 ? Math.min(Math.round(count), 1000) : undefined,
-          rage: data.rage === true ? true : undefined,
-        }),
-      });
-      return;
-    }
     case "longtask":
       batch.events.push({ ...ctx, type: "longtask", durationMs: num(data.duration), data: obj({ startTime: data.startTime }) });
       return;
@@ -216,14 +198,13 @@ function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const ctx = {
     ...base(raw, defaults, source),
     route: route(data.route),
-    sessionId: id(data.sessionId, SESSION_ID),
     traceId: id(data.traceId, TRACE_ID),
   };
 
   switch (raw.kind) {
     case "event": {
       const type = data.type;
-      if (type !== "vital" && type !== "pageview" && type !== "longtask" && type !== "network" && type !== "click") return;
+      if (type !== "vital" && type !== "pageview" && type !== "longtask" && type !== "network") return;
       if (type === "vital" && !(typeof data.name === "string" && VITALS.has(data.name) && num(data.value) !== undefined)) return;
       batch.events.push({
         ...ctx,

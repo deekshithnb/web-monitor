@@ -1,7 +1,7 @@
 import type { Filter } from "mongodb";
 import { getStore } from "../db";
 import { formatTime } from "../format";
-import { compareReleases, percent, recentReleases, releaseDetail, releaseHref } from "../releases";
+import { compareReleases, formatRate, recentReleases, releaseDetail, releaseHref } from "../releases";
 import { liveAt } from "../deploys";
 import type { AlertRuleDoc, ErrorDoc, IssueDoc } from "../types";
 
@@ -49,7 +49,7 @@ export async function evaluateRule(rule: AlertRuleDoc, since: Date, now: Date): 
 }
 
 /**
- * Each release that went live within the window, once it has enough sessions
+ * Each release that went live within the window, once it has enough page views
  * (or server requests), compared with the release before it. The key is the
  * release, so each bad release alerts once per cooldown.
  */
@@ -73,7 +73,7 @@ async function badRelease(rule: AlertRuleDoc, now: Date): Promise<Trigger[]> {
       title: `Bad release: ${d.release} (${d.app}, ${d.env})`,
       lines: [
         ...comparison.reasons,
-        `Previous release: ${detail.previous?.release ?? "none"}; error rate before ${percent(comparison.previousRate)}.`,
+        `Previous release: ${detail.previous?.release ?? "none"}; error rate before ${formatRate(comparison.basis, comparison.previousRate)}.`,
         [at ? `Live since ${formatTime(at)}` : undefined, d.commit ? `commit ${d.commit.slice(0, 12)}` : undefined, d.deployedBy ? `by ${d.deployedBy}` : undefined]
           .filter(Boolean)
           .join(" · "),

@@ -1,9 +1,10 @@
 import { getStore } from "./db";
 import type { Presence } from "./ingest";
 
-// Live visitors: who is on the site right now. Each browser visitor has one
-// small document, refreshed by everything the script sends and by its ping
-// every 60 seconds while the tab is visible. Documents expire 10 minutes
+// Live visitors: who is on the site right now. Each open page has one small
+// document (a random id per page load, nothing stored in the browser),
+// refreshed by the script's ping every 60 seconds while the tab is visible,
+// so a visitor with two tabs open counts twice. Documents expire 10 minutes
 // after the last ping, so the collection stays the size of the current
 // audience.
 

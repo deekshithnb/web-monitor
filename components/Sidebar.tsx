@@ -16,12 +16,6 @@ const ICONS: Record<string, React.ReactNode> = {
   metrics: <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
   releases: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" />,
   issues: <path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" />,
-  sessions: (
-    <>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" />
-    </>
-  ),
   traces: <path d="M4 6h10M8 12h12M6 18h8" />,
   logs: <path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h7" />,
   performance: <path d="M4 18a9 9 0 1 1 16 0M12 14l4-4" />,

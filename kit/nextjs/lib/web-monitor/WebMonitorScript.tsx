@@ -12,16 +12,12 @@ type Props = {
    * window.WebMonitor.setConsent(true) from its consent banner.
    */
   consent?: "required";
-  /** Share of sessions that send performance data and clicks, 0–1. */
+  /** Share of page loads that send performance data, 0–1. Errors are always sent. */
   sampleRate?: number;
   /** Comma-separated error messages to drop; "/…/" entries are regular expressions. */
   ignoreErrors?: string;
   /** Comma-separated script or request URLs whose errors and timings are dropped. */
   ignoreUrls?: string;
-  /** false: no session id and no clicks. */
-  sessions?: boolean;
-  /** false: clicks record the element only, not its label. */
-  clickText?: boolean;
   /** false: no traceparent header on the site's own fetch/XHR calls. */
   traceRequests?: boolean;
   /** Other origins that accept a traceparent header (their CORS must allow it), e.g. ["https://api.example.com"]. */
@@ -35,8 +31,6 @@ export function WebMonitorScript({
   sampleRate,
   ignoreErrors,
   ignoreUrls,
-  sessions,
-  clickText,
   traceRequests,
   traceOrigins,
   nonce,
@@ -57,8 +51,6 @@ export function WebMonitorScript({
       data-sample-rate={sampleRate}
       data-ignore-errors={ignoreErrors}
       data-ignore-urls={ignoreUrls}
-      data-sessions={sessions === false ? "false" : undefined}
-      data-click-text={clickText === false ? "false" : undefined}
       data-trace-requests={traceRequests === false ? "false" : undefined}
       data-trace-origins={traceOrigins?.length ? traceOrigins.join(",") : undefined}
     />

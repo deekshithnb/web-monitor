@@ -11,9 +11,9 @@ import {
 // added before v2). Every setting is a data-* attribute on the script tag,
 // so the same tag works on a plain HTML site and through next/script.
 
-export const VERSION = "2.3.0";
+export const VERSION = "2.5.0";
 
-type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "click" | "resource" | "presence";
+type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "resource" | "presence";
 
 type TelemetryEvent = {
   type: EventType;
@@ -23,7 +23,6 @@ type TelemetryEvent = {
   host: string;
   url: string;
   ts: number;
-  sessionId?: string;
   data: Record<string, unknown>;
 };
 
@@ -79,9 +78,8 @@ const config = {
   release: attr("release"),
   // Only for direct (cross-origin) sending; a proxy on the site adds the key instead.
   key: attr("key"),
-  // Share of sessions that send performance data and journeys (vitals,
-  // page views, clicks, long tasks, requests), and share of page loads that
-  // send errors.
+  // Share of page loads that send performance data (vitals, page views,
+  // long tasks, requests, slow files), and share of page loads that send errors.
   sampleRate: rate(attr("sampleRate"), 1),
   errorSampleRate: rate(attr("errorSampleRate"), 1),
   ignoreErrors: matchers(attr("ignoreErrors")),
@@ -91,10 +89,6 @@ const config = {
   captureConsole: flag(attr("captureConsole"), true),
   captureNetwork: flag(attr("captureNetwork"), true),
   ignoreBots: flag(attr("ignoreBots"), true),
-  // "false": no session id and no clicks.
-  sessions: flag(attr("sessions"), true),
-  // "false": clicks record the element only, not its label.
-  clickText: flag(attr("clickText"), true),
   // "false": no traceparent header on the site's own requests.
   traceRequests: flag(attr("traceRequests"), true),
   // Other origins that accept a traceparent header (their CORS settings must
@@ -291,48 +285,29 @@ const pushBreadcrumb = (msg: string) => {
 };
 
 // ---------------------------------------------------------------------------
-// Sessions
+// Page load
 
-// A session is one visitor's activity until 30 minutes without any; the id
-// is random and says nothing about who the visitor is. It is kept in
-// localStorage, so it continues across pages and tabs of the site, but only
-// once consent is given; before that it lives in memory for this page.
-// Performance sampling is decided per session, so a journey is either
-// recorded whole or not at all.
-const SESSION_KEY = "web-monitor-session";
-const SESSION_IDLE_MS = 30 * 60_000;
-type Session = { id: string; sampled: boolean; lastActive: number };
-
+// Sampling is decided once per page load.
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-const newSession = (): Session => ({ id: randomId(), sampled: Math.random() < config.sampleRate, lastActive: Date.now() });
+const pageId = randomId();
+const sampledPage = Math.random() < config.sampleRate;
 
-function storedSession(): Session | null {
+// The live visitor count needs to recognise a tab across page loads, or a
+// visitor clicking through five pages would count five times. One random id
+// per tab is kept in sessionStorage: cleared when the tab closes, not shared
+// with other tabs or later visits, used for nothing else, and written only
+// after consent.
+const TAB_KEY = "web-monitor-tab";
+function liveId() {
+  if (consent !== "granted") return pageId;
   try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as Session | null;
-    if (s && /^[0-9a-f]{32}$/.test(s.id) && Date.now() - s.lastActive < SESSION_IDLE_MS) return s;
-  } catch {}
-  return null;
-}
-
-let lastSaved = 0;
-function saveSession(force = false) {
-  // Writes at most every 5 seconds; activity in between only moves lastActive.
-  if (!config.sessions || consent !== "granted" || (!force && Date.now() - lastSaved < 5000)) return;
-  lastSaved = Date.now();
-  try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  } catch {}
-}
-
-function touchSession() {
-  const now = Date.now();
-  if (now - session.lastActive > SESSION_IDLE_MS) {
-    session = newSession();
-    lastSaved = 0;
+    let id = sessionStorage.getItem(TAB_KEY);
+    if (!id || !/^[0-9a-f]{32}$/.test(id)) sessionStorage.setItem(TAB_KEY, (id = pageId));
+    return id;
+  } catch {
+    return pageId;
   }
-  session.lastActive = now;
-  saveSession();
 }
 
 // ---------------------------------------------------------------------------
@@ -346,16 +321,13 @@ const queue: TelemetryEvent[] = [];
 // Held while consent is pending, so the page view and early vitals are not lost.
 const MAX_PENDING = 200;
 let consent: "granted" | "pending" | "denied" = config.consentRequired ? "pending" : "granted";
-let session: Session = (consent === "granted" && config.sessions ? storedSession() : null) ?? newSession();
 // Stays false for bots and a second copy of the script.
 let active = false;
 
 const enqueue = (type: EventType, data: Record<string, unknown>) => {
   if (!active || consent === "denied") return;
-  // A presence ping says "still on the page", not activity: it neither keeps
-  // the session alive nor follows performance sampling, so every visitor counts.
-  if (type !== "presence") touchSession();
-  if (type === "error" ? !sampledErrors : type !== "presence" && !session.sampled) return;
+  // A presence ping does not follow performance sampling, so every visitor counts.
+  if (type === "error" ? !sampledErrors : type !== "presence" && !sampledPage) return;
   if (consent === "pending" && queue.length >= MAX_PENDING) return;
   const event: TelemetryEvent = {
     type,
@@ -365,7 +337,6 @@ const enqueue = (type: EventType, data: Record<string, unknown>) => {
     host: location.host,
     url: location.pathname,
     ts: Date.now(),
-    sessionId: config.sessions ? session.id : undefined,
     data,
   };
   queue.push(event);
@@ -400,10 +371,6 @@ export function flush() {
 export function setConsent(granted: boolean) {
   if (granted) {
     consent = "granted";
-    // Continue a session from an earlier page, or keep this page's one.
-    session = (config.sessions ? storedSession() : null) ?? session;
-    for (const e of queue) if (e.sessionId) e.sessionId = session.id;
-    saveSession(true);
     flush();
   } else {
     consent = "denied";
@@ -429,85 +396,6 @@ function recordError(error: unknown, data: Record<string, unknown>, fallbackMess
     ...BROWSER_INFO,
     breadcrumbs: [...breadcrumbs],
   });
-}
-
-// ---------------------------------------------------------------------------
-// Clicks
-
-// The element a click means: the nearest link, button or control around
-// the clicked node.
-const INTERACTIVE =
-  "a,button,summary,select,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],input,[onclick]";
-const LABELLED = new Set(["a", "button", "summary", "label", "option"]);
-const MAX_CLICKS_PER_PAGE = 200;
-const RAGE_CLICKS = 3;
-const REPEAT_MS = 1000;
-
-const cleanText = (text: string | null | undefined) => text?.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
-
-/** A short CSS-like description: tag, id, two stable classes, test id or name. */
-function describeElement(el: Element) {
-  const tag = el.tagName.toLowerCase();
-  // Generated ids and class names (CSS modules, styled-components) change
-  // with every build, so they are left out.
-  const id = /^[A-Za-z][\w-]{0,40}$/.test(el.id) && !/\d{3,}|^:r/.test(el.id) ? `#${el.id}` : "";
-  const classes = [...el.classList]
-    .filter((c) => c.length <= 30 && !/\d{3,}|__|^css-|^sc-|^jsx-/.test(c))
-    .slice(0, 2)
-    .map((c) => `.${c}`)
-    .join("");
-  const testId = el.getAttribute("data-testid");
-  const name = el.getAttribute("name");
-  const attr = testId ? `[data-testid="${testId.slice(0, 40)}"]` : name ? `[name="${name.slice(0, 40)}"]` : "";
-  return `${tag}${id}${classes}${attr}`.slice(0, 120);
-}
-
-// The label a visitor sees: aria-label, or the visible text of links and
-// buttons. Never the value of a field, except a submit button's caption.
-// Anything inside [data-monitor-private] is recorded without text.
-function elementLabel(el: Element) {
-  if (!config.clickText || el.closest("[data-monitor-private]")) return undefined;
-  const aria = cleanText(el.getAttribute("aria-label") ?? el.getAttribute("title"));
-  if (aria) return aria;
-  const tag = el.tagName.toLowerCase();
-  if (tag === "input") {
-    const type = (el as HTMLInputElement).type;
-    return type === "submit" || type === "button" ? cleanText((el as HTMLInputElement).value) : undefined;
-  }
-  return LABELLED.has(tag) || el.getAttribute("role") ? cleanText(el.textContent) : undefined;
-}
-
-let clicks = 0;
-let lastClick: { selector: string; at: number; event?: TelemetryEvent } | null = null;
-
-function recordClick(e: MouseEvent) {
-  const target = e.target instanceof Element ? e.target : null;
-  if (!target) return;
-  const el = target.closest(INTERACTIVE) ?? target;
-  const selector = describeElement(el);
-  const now = performance.now();
-  // Repeated clicks on the same element are one event with a count; three
-  // or more within a second each are "rage clicks", a sign something did
-  // not respond.
-  if (lastClick?.selector === selector && now - lastClick.at < REPEAT_MS && lastClick.event && queue.includes(lastClick.event)) {
-    const data = lastClick.event.data;
-    data.count = Number(data.count ?? 1) + 1;
-    if (Number(data.count) >= RAGE_CLICKS) data.rage = true;
-    lastClick.at = now;
-    return;
-  }
-  if (clicks >= MAX_CLICKS_PER_PAGE) return;
-  clicks++;
-  const text = elementLabel(el);
-  let href: string | undefined;
-  if (el instanceof HTMLAnchorElement && el.href) {
-    try {
-      const url = new URL(el.href);
-      href = url.origin === location.origin ? url.pathname : url.host;
-    } catch {}
-  }
-  pushBreadcrumb(`click: ${selector}${text ? ` "${text}"` : ""}`);
-  lastClick = { selector, at: now, event: enqueue("click", { selector, text, href }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -707,9 +595,6 @@ const init = () => {
     };
   }
 
-  // 5. Clicks: which element, never what was typed
-  if (config.sessions) document.addEventListener("click", recordClick, { capture: true, passive: true });
-
   // 6. Page views, including client-side route changes
   let lastUrl = "";
   const trackPageview = () => {
@@ -740,7 +625,7 @@ const init = () => {
   const ping = () => {
     if (document.visibilityState !== "visible" || Date.now() - lastPing < PRESENCE_MIN_GAP_MS) return;
     lastPing = Date.now();
-    enqueue("presence", { id: session.id });
+    enqueue("presence", { id: liveId() });
     flush();
   };
   ping();

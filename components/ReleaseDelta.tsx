@@ -2,9 +2,10 @@ import { formatMs } from "@/lib/format";
 import { percent } from "@/lib/releases";
 
 /** A release value with its change from the previous release (▲ worse / ▼ better, for rates and timings). */
-export function Delta({ now, before, unit }: { now: number | null; before: number | null; unit: "rate" | "ms" | "cls" }) {
+export function Delta({ now, before, unit }: { now: number | null; before: number | null; unit: "rate" | "per100" | "ms" | "cls" }) {
   if (now === null) return <span className="muted">—</span>;
-  const fmt = (v: number) => (unit === "rate" ? percent(v) : unit === "cls" ? v.toFixed(3) : formatMs(v));
+  const fmt = (v: number) =>
+    unit === "rate" ? percent(v) : unit === "per100" ? (v * 100).toFixed(1) : unit === "cls" ? v.toFixed(3) : formatMs(v);
   const show = fmt(now);
   if (before === null || before === 0) return <>{show}</>;
   const change = (now - before) / before;

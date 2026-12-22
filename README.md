@@ -16,9 +16,8 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 - Page views, including client-side route changes
 - Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
-- A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#35-request-traces))
-- Live visitors: a small ping every 60 seconds while a tab is visible (every visitor, whatever the sample rate), for the **Live now** count on the home page
-- Sessions: a random session id on everything the browser sends, and clicks (the element and its label, never typed text), with rage-click detection
+- A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#34-request-traces))
+- Live visitors: a small ping every 60 seconds while a tab is visible (every visitor, whatever the sample rate), for the **Live now** count on the home page; a tab keeps one random id in `sessionStorage` (cleared when it closes) so page changes do not count twice
 - Releases and deploys: each release compared with the previous one, deploy markers on the charts, and a "bad release" alert; deploys are detected from the data and can be reported by any pipeline ([docs/deploys.md](docs/deploys.md))
 - Alerts: new issue, issue came back, error spike, slow pages, failing upstream calls and bad releases, to Slack, email or a webhook, with cooldowns and a history ([docs/alerts.md](docs/alerts.md))
 - Readable stack traces: minified browser stacks are shown with the original file, line, function and surrounding code once the build's source maps are uploaded
@@ -203,10 +202,8 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/` | Overview dashboard, with **Live now**: visitors active in the last 2 minutes and the pages they are on, updated every 60 seconds | Yes |
 | `/metrics` | Dashboard panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page. An **errors over time** chart (browser and server stacked, deploy markers) follows every filter and the status tab | Yes |
-| `/issues/<id>` | One issue: occurrences over time, sessions affected, affected routes / browsers / releases, the visitor's steps before each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
+| `/issues/<id>` | One issue: occurrences over time, affected routes / browsers / releases, breadcrumbs (recent navigations and console errors) for each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
 | `/activity` | Who resolved, ignored or reopened issues, changed alert rules or channels, and signed in; filter by kind | Yes |
-| `/sessions` | Visitor sessions: entry and exit page, pages, clicks, errors, length; filter by errors, rage clicks or a visited page | Yes |
-| `/sessions/<id>` | One session as a timeline of page views, clicks, failed requests, poor vitals and errors | Yes |
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
 | `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace. A **log lines over time** chart, stacked by level (errors, warnings, info, debug), follows the filters, e.g. Level: Errors + Source: Server for server errors over time | Yes |
@@ -214,7 +211,7 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
-| `/releases` | Every release compared with the one before it (share of sessions with an error, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
+| `/releases` | Every release compared with the one before it (browser errors per page view, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
 | `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
@@ -280,7 +277,7 @@ Every item is scrubbed on the server before it is stored, whatever sent it:
 - `Bearer` / `Basic` tokens become `[token]`
 - Strings are capped in length and nested data at 5 levels
 
-Clicks record which element was clicked and its label, never what was typed; session ids are random and not linked to the visitor ([integration guide §3.3](docs/integration-guide.md#33-sessions)). Session replay (recording the screen) is not collected.
+Nothing identifies a visitor: there are no visitor or session ids and no click tracking; the live visitor count uses a random id per tab that the browser deletes when the tab closes. Session replay (recording the screen) is not collected.
 
 ## Integrate a Site: Step by Step
 
@@ -306,8 +303,8 @@ The **app id** names the site in the dashboard. The **release** should change wi
 
 | Your site | Path | Time | What you get |
 | --- | --- | --- | --- |
-| Next.js (App Router) | [A](#path-a-nextjs-app-router) | ~5 min | Browser + server: errors, traces, logs, upstream calls, vitals, sessions |
-| Any other website: HTML, WordPress, Magento, React/Vue/Angular SPA | [B](#path-b-any-website-with-a-script-tag) | ~10 min | Browser: errors, vitals, failed requests, slow files, page views, sessions and clicks |
+| Next.js (App Router) | [A](#path-a-nextjs-app-router) | ~5 min | Browser + server: errors, traces, logs, upstream calls, vitals, live visitors |
+| Any other website: HTML, WordPress, Magento, React/Vue/Angular SPA | [B](#path-b-any-website-with-a-script-tag) | ~10 min | Browser: errors, vitals, failed requests, slow files, page views, live visitors |
 | A Node.js backend (Express, Connect, `node:http`) | [C](#path-c-nodejs-backend) | ~10 min | Server: errors, traces, logs, upstream calls |
 | Another backend (PHP, Python, Java, Go…) | [D](#path-d-any-other-backend-over-http) | varies | Server errors and upstream calls over HTTP |
 
@@ -364,7 +361,7 @@ That's the setup. Deploy, and the site reports browser data, server errors, requ
 ```tsx
 <WebMonitorScript
   consent="required"                         // send nothing until WebMonitor.setConsent(true)
-  sampleRate={0.5}                           // record half of the sessions (errors are always sent)
+  sampleRate={0.5}                           // performance data from half of the page loads (errors are always sent)
   ignoreErrors="Loading chunk,/^AbortError/" // text or /regex/, comma-separated
   ignoreUrls="chat-widget,ads.example.com"   // third-party scripts and calls to ignore
   traceOrigins={["https://api.example.com"]} // other origins that accept a traceparent header (CORS must allow it)
@@ -547,14 +544,12 @@ When the script loads from the monitor's domain and your site has a Content Secu
 | Attribute | Example | Effect |
 | --- | --- | --- |
 | `data-consent` | `required` | Send nothing until the site calls `window.WebMonitor.setConsent(true)` |
-| `data-sample-rate` | `0.25` | Record performance and journeys for one session in four; errors are always sent |
+| `data-sample-rate` | `0.25` | Performance data from one page load in four; errors and live visitors are always sent |
 | `data-ignore-errors` | `Loading chunk,/^AbortError/` | Drop matching error messages |
 | `data-ignore-urls` | `chat-widget,ads.example.com` | Drop errors from, and timings of, matching scripts and requests |
-| `data-sessions` | `false` | No session id and no clicks |
-| `data-click-text` | `false` | Clicks record the element only, not its label |
 | `data-trace-origins` | `https://api.example.com` | Also add the `traceparent` header to calls to these origins (their CORS must allow it) |
 
-Add `data-monitor-private` to any element whose text must never be recorded in clicks, such as a greeting with the visitor's name. Report errors you catch yourself with `window.WebMonitor?.captureError(error, { area: "checkout" })`.
+Report errors you catch yourself with `window.WebMonitor?.captureError(error, { area: "checkout" })`.
 
 #### Path C: Node.js backend
 
@@ -679,9 +674,8 @@ A failed upload only warns, so a monitor outage never blocks a deploy (`--strict
 | Browser data | Open the site, browse 2–3 pages, switch to another tab | In DevTools → Network, the ingest request (`/api/web-monitor/ingest` or your endpoint) answers `204` or `202` |
 | Dashboard | **Overview** or **Metrics**, range **Last hour**, your environment | Page views and vitals within seconds |
 | Browser errors | Run `setTimeout(() => { throw new Error("monitor test") })` in the site's console, then switch tabs | A new issue under **Issues**; an alert if rules are set |
-| Sessions | **Sessions** | Your visit as a timeline of pages and clicks |
 | Server (paths A, C) | Load a page that calls an upstream service | **Traces** lists the request; **Requests** lists the call; `log.info` lines appear under **Logs** |
-| Request traces | Make a same-origin request fail | In the session timeline, the failed request has a **trace** link |
+| Request traces | Make a same-origin request fail | On **Traces**, the request appears under the browser's trace id; open it from the issue or the failed request |
 | Source maps | Open the test issue after a deploy with uploaded maps | The stack shows your original file and line |
 
 ### Troubleshooting
@@ -706,7 +700,6 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 │   ├── page.tsx              # Overview dashboard
 │   ├── metrics/              # Metrics dashboard (charts and gauges)
 │   ├── issues/               # Issues list, issue detail, status actions
-│   ├── sessions/             # Sessions list and session timeline
 │   ├── alerts/               # Alert rules, channels, history; settings actions
 │   ├── activity/             # Activity log (who changed what)
 │   ├── releases/             # Release health list and release detail
@@ -728,7 +721,6 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 │   ├── timeline.ts           # Shared chart buckets (Metrics, Logs, Issues)
 │   ├── live.ts               # Live visitor count
 │   ├── issues.ts             # Issue list, detail and status queries
-│   ├── sessions.ts           # Session list, session timeline, steps before an error
 │   ├── alerts/               # Rule kinds, checks, delivery (Slack, email, webhook), runner with lock
 │   ├── traces.ts             # Trace list, trace detail and timeline layout
 │   ├── logs.ts               # Logs list and volume chart

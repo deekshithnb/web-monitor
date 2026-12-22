@@ -199,9 +199,9 @@ function RuleForm({
           {rule.kind === "bad_release" ? (
             <>
               <div className="field-row">
-                <NumberField name="factor" label="Times the previous rate" value={p.factor} hint="Share of sessions with an error, compared with the release before" />
+                <NumberField name="factor" label="Times the previous rate" value={p.factor} hint="Browser errors per page view (server errors per request for apps without browser data), compared with the release before" />
                 <NumberField name="minRatePercent" label="And at least (%)" value={p.minRatePercent} min={0} hint="So 0.1% → 0.3% does not alert" />
-                <NumberField name="minSessions" label="After this many sessions" value={p.minSessions} hint="Or server requests, for apps without browser data" />
+                <NumberField name="minSessions" label="After this many page views" value={p.minSessions} hint="Server requests for apps without browser data" />
               </div>
               <div className="field-row">
                 <NumberField name="minNewIssues" label="Or this many new issues" value={p.minNewIssues} min={0} hint="Issues first seen in the release; 0 = off" />
