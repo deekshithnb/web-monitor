@@ -1,0 +1,60 @@
+name: CI
+
+# Type check, tests (with a real MongoDB), production build, and a size
+# budget for the browser script, on every push and pull request.
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the browser script
+        run: npm run build:script
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+        env:
+          MONGODB_URI: mongodb://localhost:27017
+
+      - name: Production build
+        run: npx next build
+
+      - name: Browser script size budget (12 KB gzipped)
+        run: |
+          size=$(gzip -9 -c public/monitor/v2.js | wc -c)
+          echo "public/monitor/v2.js: ${size} bytes gzipped"
+          if [ "$size" -gt 12288 ]; then
+            echo "::error::The browser script is ${size} bytes gzipped, over the 12 KB budget"
+            exit 1
+          fi

@@ -16,6 +16,7 @@ import type {
 } from "./types";
 
 export type Store = {
+  client: MongoClient;
   db: Db;
   events: Collection<EventDoc>;
   errors: Collection<ErrorDoc>;
@@ -53,6 +54,14 @@ export function getStore(): Promise<Store> {
   return cache.__webMonitorStore;
 }
 
+/** Closes the shared connection; for tests and one-off scripts. */
+export async function closeStore() {
+  const pending = cache.__webMonitorStore;
+  cache.__webMonitorStore = undefined;
+  const store = await pending?.catch(() => undefined);
+  await store?.client.close();
+}
+
 async function connect(): Promise<Store> {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("MONGODB_URI is not set");
@@ -64,6 +73,7 @@ async function connect(): Promise<Store> {
   await client.connect();
   const db = client.db(process.env.MONGODB_DB || "web_monitor");
   const store: Store = {
+    client,
     db,
     events: db.collection("events"),
     errors: db.collection("errors"),

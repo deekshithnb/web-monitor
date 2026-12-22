@@ -63,6 +63,23 @@ npm run build
 npm start
 ```
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the whole suite (about 140 tests, under 10 seconds) with [Vitest](https://vitest.dev). Integration tests use a real MongoDB: a temporary MongoDB 8 that the tests start and stop themselves (downloaded once on first run), or the server in `MONGODB_URI` if set. Each test file gets its own database, dropped afterwards. `npm run test:watch` reruns tests on save.
+
+| Folder | Covers |
+| --- | --- |
+| `tests/unit` | Error grouping (fingerprints), the ingest formats, privacy scrubbing (emails, cards, tokens, query strings), alert rule and channel forms, release comparison, deploy reports, sign-in tokens and roles, filters, chart buckets, formatting, stack parsing |
+| `tests/integration` | `/ingest` (keys, limits, what is stored), issues (grouping, reopening, ignored, first release), every alert rule end to end with a signed webhook, cooldowns and the run lock, the Issues / Logs / Live / Releases / Sessions / Metrics queries, source map upload and stack resolving, `/api/deploys`, `/api/sourcemaps`, `/api/alerts/check`, `/api/live` |
+| `tests/browser` | The browser script in a simulated browser: page views, errors and noise filters, ignore rules, consent, sampling, `traceparent` headers, clicks and private areas, sessions, bots |
+| `tests/kit` | `install.mjs` on a throwaway Next.js project, `mark-deploy.mjs` on simulated GitHub Actions and Amplify builds, `upload-sourcemaps.mjs`, and the Next.js kit's settings and script route |
+
+**CI.** `.github/workflows/ci.yml` runs on every push and pull request: install, build the browser script, type check, tests (against a MongoDB 8 service container), `next build`, and a size budget that fails if the browser script grows past 12 KB gzipped.
+
 ## Configuration
 
 Settings are environment variables: `.env.local` for local development, `.env` for Docker Compose, and the host's settings (for example Vercel → **Settings → Environment Variables**) in production. [`.env.template`](.env.template) lists them all with comments. Generate secrets with `openssl rand -hex 32` and keep them out of git.
