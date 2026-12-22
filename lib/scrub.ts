@@ -31,8 +31,12 @@ export function stripQuery(value: unknown) {
 // frame's ":line:col" suffix and before closing quotes or brackets.
 const URL_QUERY = /(https?:\/\/[^\s?#)'"]+)[?#][^\s)'"]*?(?=(?::\d+){1,2}(?=[\s)'"]|$)|[\s)'"]|$)/g;
 
-/** Removes query strings from URLs inside free text (messages, stacks, span names). */
-export const stripUrlQueries = (text: string) => text.replace(URL_QUERY, "$1");
+// The same for paths without a host ("GET /search?q=…", "(/_next/app.js?v=2:1:5)"):
+// a "/" at the start or after a space or "(" begins the path.
+const PATH_QUERY = /(^|[\s(])(\/[^\s?#)'"]*)[?#][^\s)'"]*?(?=(?::\d+){1,2}(?=[\s)'"]|$)|[\s)'"]|$)/g;
+
+/** Removes query strings from URLs and paths inside free text (messages, stacks, span names). */
+export const stripUrlQueries = (text: string) => text.replace(URL_QUERY, "$1").replace(PATH_QUERY, "$1$2");
 
 export function scrubText(value: unknown, maxLength = 2000) {
   return stripUrlQueries(String(value))

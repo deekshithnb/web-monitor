@@ -16,7 +16,7 @@ type Base = {
   traceId?: string;
 };
 
-export type EventType = "vital" | "pageview" | "longtask" | "network" | "resource";
+export type EventType = "vital" | "pageview" | "longtask" | "network" | "resource" | "pageload";
 
 export type EventDoc = Base & {
   type: EventType;

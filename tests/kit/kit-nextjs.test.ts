@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The Next.js kit's settings and its script route.
+
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("kit settings", () => {
+  const settings = async () => (await import("../../kit/nextjs/lib/web-monitor/settings")).webMonitorSettings();
+  beforeEach(() => {
+    for (const k of ["WEB_MONITOR_URL", "WEB_MONITOR_KEY", "WEB_MONITOR_APP_ID", "WEB_MONITOR_ENV", "WEB_MONITOR_RELEASE", "NEXT_PUBLIC_WEB_MONITOR_APP_ID", "NEXT_PUBLIC_WEB_MONITOR_ENV", "NEXT_PUBLIC_WEB_MONITOR_RELEASE", "VERCEL_GIT_COMMIT_SHA", "AWS_COMMIT_ID"]) {
+      vi.stubEnv(k, "");
+    }
+  });
+
+  it("reads the WEB_MONITOR_* names and trims the URL", async () => {
+    vi.stubEnv("WEB_MONITOR_URL", " https://monitor.test/ ");
+    vi.stubEnv("WEB_MONITOR_APP_ID", "shop");
+    vi.stubEnv("WEB_MONITOR_RELEASE", "1.0");
+    expect(await settings()).toMatchObject({ url: "https://monitor.test", appId: "shop", release: "1.0" });
+  });
+
+  it("still reads the NEXT_PUBLIC_ names of earlier kits", async () => {
+    vi.stubEnv("NEXT_PUBLIC_WEB_MONITOR_APP_ID", "legacy");
+    vi.stubEnv("NEXT_PUBLIC_WEB_MONITOR_ENV", "staging");
+    expect(await settings()).toMatchObject({ appId: "legacy", env: "staging" });
+  });
+
+  it("uses the deployed commit as the release on Vercel and Amplify", async () => {
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "9f3c2a1b7d4e6f8091a2");
+    expect((await settings()).release).toBe("9f3c2a1b7d4e");
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "");
+    vi.stubEnv("AWS_COMMIT_ID", "083e989d1234abcd");
+    expect((await settings()).release).toBe("083e989d1234");
+    // A manual Amplify deploy has no commit hash.
+    vi.stubEnv("AWS_COMMIT_ID", "HEAD");
+    expect((await settings()).release).toBeUndefined();
+  });
+});
+
+describe("kit script route", () => {
+  it("serves the monitor's script from the site and keeps it when the monitor is down", async () => {
+    vi.stubEnv("WEB_MONITOR_URL", "https://monitor.test");
+    const fetchMock = vi.fn(async () => new Response("/* monitor script */", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    const { GET } = await import("../../kit/nextjs/app/api/web-monitor/monitor.js/route");
+
+    const first = await GET();
+    expect(first.status).toBe(200);
+    expect(first.headers.get("content-type")).toContain("javascript");
+    expect(await first.text()).toBe("/* monitor script */");
+    expect(fetchMock).toHaveBeenCalledWith("https://monitor.test/monitor/v2.js", expect.anything());
+
+    // Cached: no second request within 5 minutes.
+    await GET();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // After 5 minutes with the monitor down, the last copy is still served.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    const stale = await GET();
+    expect(await stale.text()).toBe("/* monitor script */");
+    vi.useRealTimers();
+  });
+
+  it("answers with a comment when monitoring is off", async () => {
+    vi.stubEnv("WEB_MONITOR_URL", "");
+    vi.resetModules();
+    const { GET } = await import("../../kit/nextjs/app/api/web-monitor/monitor.js/route");
+    expect(await (await GET()).text()).toContain("WEB_MONITOR_URL is not set");
+  });
+});

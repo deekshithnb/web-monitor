@@ -83,7 +83,7 @@ The path carries the script's major version. `/monitor/v2.js` keeps working the 
 
 **Direct, for internal or test sites only:** point `data-endpoint` at `https://<monitor URL>/ingest` and add `data-key="<ingest key>"`. The key is then visible in page source, so anyone could send fake data. Your CSP needs the monitor URL in both `script-src` and `connect-src`.
 
-The script collects web vitals (LCP, CLS, INP, FCP, TTFB), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, and page views including client-side route changes. It sends batches every 5 seconds, every 10 events, and when the tab is hidden. While a tab is visible it also sends a small ping every 60 seconds (only a random id for the tab and the page, nothing stored as telemetry; the id lives in `sessionStorage`, which the browser clears when the tab closes), so the home page can show how many people are on the site right now. Pings follow consent but not sampling, so every visitor is counted.
+The script collects web vitals (LCP, CLS, INP, FCP, TTFB), each full page load's load time (end of the load event, and DOMContentLoaded), long tasks, JavaScript errors, `console.error`, failed and slow `fetch`/XHR calls, and page views including client-side route changes. It sends batches every 5 seconds, every 10 events, and when the tab is hidden. While a tab is visible it also sends a small ping every 60 seconds (only a random id for the tab and the page, nothing stored as telemetry; the id lives in `sessionStorage`, which the browser clears when the tab closes), so the home page can show how many people are on the site right now. Pings follow consent but not sampling, so every visitor is counted.
 
 ### 3.1 Script settings
 

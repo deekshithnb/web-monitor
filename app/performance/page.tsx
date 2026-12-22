@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
-import { BarChart, Header, StorageError } from "@/components/ui";
+import { BarChart, FactCard, Header, StorageError } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint, VitalValue } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatBucket, formatCount, formatVital } from "@/lib/format";
+import { formatBucket, formatCount, formatMs, formatVital } from "@/lib/format";
 import { VITAL_NAMES } from "@/lib/insights";
 import { getPerformance, parsePerformanceParams, SORT_OPTIONS, type Performance, type PerformanceParams } from "@/lib/performance";
 
@@ -51,6 +51,12 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
     <>
       <VitalCards summary={data.summary} selected={p.vital} hrefFor={(vital) => performanceHref(p, { vital })} />
 
+      <section className="grid" aria-label="Page load">
+        <FactCard label="Page load p75" value={formatMs(data.load.p75)} />
+        <FactCard label="DOMContentLoaded p75" value={formatMs(data.load.domContentLoaded)} />
+        <FactCard label="Full page loads measured" value={formatCount(data.load.samples)} />
+      </section>
+
       <section className="card section">
         <h2>
           {p.vital} p75 over time <span className="muted">{vitalHint(p.vital)}</span>
@@ -78,6 +84,9 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
                 <tr>
                   <th className="issue-col">Route</th>
                   <th className="num">Views</th>
+                  <th className="num" title="Full page load time, p75: until the browser's load event finished">
+                    Load time
+                  </th>
                   {VITAL_NAMES.map((name) => (
                     <th key={name} className={`num${name === p.vital ? "" : " hide-narrow"}`}>
                       {name}
@@ -94,6 +103,9 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
                       </Link>
                     </td>
                     <td className="num">{formatCount(r.views)}</td>
+                    <td className="num" title={r.load ? `${formatCount(r.load.samples)} page loads` : undefined}>
+                      {formatMs(r.load?.p75 ?? null)}
+                    </td>
                     {VITAL_NAMES.map((name) => (
                       <td key={name} className={`num${name === p.vital ? "" : " hide-narrow"}`}>
                         <VitalValue name={name} value={r.vitals[name]} />

@@ -42,6 +42,9 @@ function obj(v: unknown) {
   // Empty objects would only take up space.
   return Object.keys(scrubbed).length ? scrubbed : undefined;
 }
+const MAX_PAGE_LOAD_MS = 10 * 60_000;
+const NAVIGATION_TYPES = new Set(["navigate", "reload", "back_forward", "prerender"]);
+
 const RESOURCE_KINDS = new Set(["image", "css", "script", "font", "media", "other"]);
 
 const route = (v: unknown) => (v ? scrubText(stripQuery(v), 500) : undefined);
@@ -111,6 +114,25 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
         data: obj({ referrer: data.referrer, browser: str(data.browser, 50), os: str(data.os, 50) }),
       });
       return;
+    case "pageload": {
+      // A full page load: durationMs is the end of the load event, in ms
+      // from navigation start. Values outside 0–10 minutes are clock or
+      // tab-in-background noise.
+      const load = num(data.load);
+      if (load === undefined || load <= 0 || load > MAX_PAGE_LOAD_MS) return;
+      const dcl = num(data.domContentLoaded);
+      const navigationType = str(data.navigationType, 20);
+      batch.events.push({
+        ...ctx,
+        type: "pageload",
+        durationMs: Math.round(load),
+        data: obj({
+          domContentLoaded: dcl !== undefined && dcl > 0 && dcl <= load ? Math.round(dcl) : undefined,
+          navigationType: navigationType && NAVIGATION_TYPES.has(navigationType) ? navigationType : undefined,
+        }),
+      });
+      return;
+    }
     case "longtask":
       batch.events.push({ ...ctx, type: "longtask", durationMs: num(data.duration), data: obj({ startTime: data.startTime }) });
       return;

@@ -9,6 +9,7 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 **Browser** (`/monitor/v2.js`, built from `src/monitor.ts`; settings are `data-*` attributes on the script tag, see the [integration guide](docs/integration-guide.md#31-script-settings)):
 
 - Core Web Vitals: LCP, CLS, INP, FCP and TTFB, with attribution data for suggested fixes
+- Full page load time of each page (end of the load event, and DOMContentLoaded) from the browser's navigation timing
 - Long main-thread tasks (over 50 ms)
 - Slow files: images, stylesheets, scripts and fonts over 1 s or 500 KB (at most 5 per page view)
 - JavaScript errors, unhandled promise rejections and `console.error` calls, with stack trace, browser family and OS (not the full user agent)
@@ -61,6 +62,23 @@ npm run build
 ```bash
 npm start
 ```
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the whole suite (about 150 tests, under 10 seconds) with [Vitest](https://vitest.dev). Integration tests use a real MongoDB: a temporary MongoDB 8 that the tests start and stop themselves (downloaded once on first run), or the server in `MONGODB_URI` if set. Each test file gets its own database, dropped afterwards. `npm run test:watch` reruns tests on save.
+
+| Folder | Covers |
+| --- | --- |
+| `tests/unit` | Error grouping (fingerprints), the ingest formats, privacy scrubbing (emails, cards, tokens, query strings), alert rule and channel forms, release comparison, deploy reports, sign-in tokens and roles, filters, chart buckets, formatting, stack parsing |
+| `tests/integration` | `/ingest` (keys, limits, what is stored), issues (grouping, reopening, ignored, first release), every alert rule end to end with a signed webhook, cooldowns and the run lock, the Issues / Logs / Live / Releases / Performance / Metrics queries, source map upload and stack resolving, `/api/deploys`, `/api/sourcemaps`, `/api/alerts/check`, `/api/live` |
+| `tests/browser` | The browser script in a simulated browser: page views, errors and noise filters, ignore rules, consent, sampling, `traceparent` headers, page load time, the live visitor tab id and nothing else stored, bots |
+| `tests/kit` | `install.mjs` on a throwaway Next.js project, `mark-deploy.mjs` on simulated GitHub Actions and Amplify builds, `upload-sourcemaps.mjs`, and the Next.js kit's settings and script route |
+
+**CI.** `.github/workflows/ci.yml` runs on every push and pull request: install, build the browser script, type check, tests (against a MongoDB 8 service container), `next build`, and a size budget that fails if the browser script grows past 12 KB gzipped.
 
 ## Configuration
 
@@ -190,8 +208,8 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
 | `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace. A **log lines over time** chart, stacked by level (errors, warnings, info, debug), follows the filters, e.g. Level: Errors + Source: Server for server errors over time | Yes |
-| `/performance` | Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
-| `/performance/route?route=<path>` | One route: vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
+| `/performance` | Page load time p75 (to the end of the load event, and DOMContentLoaded) site-wide and per route, with a "Slowest load first" sort; Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
+| `/performance/route?route=<path>` | One route: page load time and DOMContentLoaded p75, vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
 | `/releases` | Every release compared with the one before it (browser errors per page view, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
