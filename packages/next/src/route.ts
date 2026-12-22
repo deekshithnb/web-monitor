@@ -4,7 +4,7 @@ import { POST as forward } from "../../../kit/nextjs/app/api/web-monitor/ingest/
 
 // Both of the kit's routes behind one catch-all, so a site needs a single
 // file, app/api/web-monitor/[...path]/route.ts:
-//   export { GET, POST } from "@klizer/web-monitor/route";
+//   export { GET, POST } from "@deekshithnb/web-monitor/route";
 // GET /api/web-monitor/monitor.js serves the browser script and
 // POST /api/web-monitor/ingest forwards browser batches with the ingest key.
 

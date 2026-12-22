@@ -12,7 +12,7 @@ vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typ
 const ROOT = join(import.meta.dirname, "../..");
 const PKG = join(ROOT, "packages/next");
 const BIN = join(PKG, "bin/web-monitor.mjs");
-const NAME = "@klizer/web-monitor";
+const NAME = "@deekshithnb/web-monitor";
 
 const run = (cmd: string, args: string[], cwd: string, env: Record<string, string> = {}) =>
   new Promise<{ code: number; out: string }>((resolve) => {
@@ -135,19 +135,19 @@ describe("web-monitor init", () => {
     expect(res.out).toContain("earlier copy of the kit");
   });
 
-  it("writes its own package name, as published under another scope on GitHub Packages", async () => {
-    // The publish workflow renames the package to @<repository owner>/web-monitor.
+  it("writes its own package name, as published under another owner's scope", async () => {
+    // The publish workflow names the GitHub package @<repository owner>/web-monitor.
     const renamed = mkdtempSync(join(tmpdir(), "wm-pkg-"));
     try {
       mkdirSync(join(renamed, "bin"));
       writeFileSync(join(renamed, "bin/web-monitor.mjs"), readFileSync(BIN));
-      writeFileSync(join(renamed, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(PKG, "package.json"), "utf8")), name: "@deekshithnb/web-monitor" }));
+      writeFileSync(join(renamed, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(PKG, "package.json"), "utf8")), name: "@acme/web-monitor" }));
       project();
       const res = await run(process.execPath, [join(renamed, "bin/web-monitor.mjs"), "init", "--no-install", "--no-env"], dir);
       expect(res.code).toBe(0);
-      expect(read("instrumentation.ts")).toContain('from "@deekshithnb/web-monitor/instrumentation"');
-      expect(read("app/api/web-monitor/[...path]/route.ts")).toContain('from "@deekshithnb/web-monitor/route"');
-      expect(read("app/layout.tsx")).toContain('import { WebMonitor } from "@deekshithnb/web-monitor";');
+      expect(read("instrumentation.ts")).toContain('from "@acme/web-monitor/instrumentation"');
+      expect(read("app/api/web-monitor/[...path]/route.ts")).toContain('from "@acme/web-monitor/route"');
+      expect(read("app/layout.tsx")).toContain('import { WebMonitor } from "@acme/web-monitor";');
       expect(read("app/layout.tsx")).not.toContain(NAME);
     } finally {
       rmSync(renamed, { recursive: true, force: true });

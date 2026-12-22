@@ -1,17 +1,17 @@
-# @klizer/web-monitor
+# @deekshithnb/web-monitor
 
 Connects a Next.js (App Router) site to Web Monitor: page views, Web Vitals, page load time, browser errors and failed requests from the browser; server errors, request traces, logs and calls to other services from the server.
 
 ## Install
 
-The package is published in two places with the same code:
+The package is published in two places, with the same name and code:
 
 | Registry | Name | Needs |
 | --- | --- | --- |
-| npm | `@klizer/web-monitor` | Nothing: `npx @klizer/web-monitor init` |
+| npm | `@deekshithnb/web-monitor` | Nothing: `npx @deekshithnb/web-monitor init` |
 | GitHub Packages | `@deekshithnb/web-monitor` | A `.npmrc` (below); then `npx @deekshithnb/web-monitor init` |
 
-GitHub Packages names a package after the repository's owner, hence the other scope; everything below works the same with either name. GitHub's registry asks for a token even to install. Add to the site's `.npmrc` (commit this file; the token comes from the environment):
+Use npm unless you have a reason not to. GitHub's registry asks for a token even to install: add to the site's `.npmrc` (commit this file; the token comes from the environment):
 
 ```ini
 @deekshithnb:registry=https://npm.pkg.github.com
@@ -25,7 +25,7 @@ GitHub Packages names a package after the repository's owner, hence the other sc
 In your Next.js project:
 
 ```bash
-npx @klizer/web-monitor init
+npx @deekshithnb/web-monitor init
 ```
 
 It asks for the monitor URL and ingest key (or pass `--url` and `--key`), then:
@@ -33,8 +33,8 @@ It asks for the monitor URL and ingest key (or pass `--url` and `--key`), then:
 | Step | Result |
 | --- | --- |
 | Installs this package | With your package manager (npm, pnpm, yarn or bun) |
-| `instrumentation.ts` | One line: `export { register, onRequestError } from "@klizer/web-monitor/instrumentation";` |
-| `app/api/web-monitor/[...path]/route.ts` | One line: `export { GET, POST } from "@klizer/web-monitor/route";` |
+| `instrumentation.ts` | One line: `export { register, onRequestError } from "@deekshithnb/web-monitor/instrumentation";` |
+| `app/api/web-monitor/[...path]/route.ts` | One line: `export { GET, POST } from "@deekshithnb/web-monitor/route";` |
 | Root layout | `<WebMonitor />` before `</body>` |
 | `.env.local` | `WEB_MONITOR_URL` and `WEB_MONITOR_KEY`; git ignores the file |
 
@@ -59,7 +59,7 @@ Optional: `WEB_MONITOR_APP_ID` (default: your package.json name), `WEB_MONITOR_E
 ## Use in your code
 
 ```ts
-import { log, traceUpstream, recordServerError } from "@klizer/web-monitor/server";
+import { log, traceUpstream, recordServerError } from "@deekshithnb/web-monitor/server";
 
 log.warn("Cart total mismatch", { cartId });
 
@@ -97,7 +97,7 @@ It can also be started from the Actions tab (**Publish package → Run workflow*
 
 **Once, before the first release:**
 
-- **npm:** create the `klizer` organization on npmjs.com (it owns the `@klizer` scope), create an *automation* access token that can publish to it, and save it as the repository secret `NPM_TOKEN` (GitHub → Settings → Secrets and variables → Actions).
+- **npm:** the `@deekshithnb` scope is the npm account `deekshithnb`. Create an access token on npmjs.com (**Access Tokens → Generate New Token → Granular Access Token**, read and write for packages, with "bypass two-factor authentication" allowed so the workflow can publish) and save it as the repository secret `NPM_TOKEN` (GitHub → Settings → Secrets and variables → Actions).
 - **GitHub Packages:** nothing; the workflow uses its own token. After the first release, the package appears under the repository's **Packages**; its visibility follows the repository (public).
 
 A version can be published only once per registry: to fix a release, publish the next version.

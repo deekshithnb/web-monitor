@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Web Monitor for Next.js:
-//   npx @klizer/web-monitor init [--url <monitor URL>] [--key <ingest key>] [--app <app id>] [--env <environment>]
+//   npx @deekshithnb/web-monitor init [--url <monitor URL>] [--key <ingest key>] [--app <app id>] [--env <environment>]
 //                                [--no-install] [--no-env] [--no-layout]
 //   npx web-monitor mark-deploy [options]        reports a deploy (after the package is installed)
 //   npx web-monitor upload-sourcemaps [options]  uploads browser source maps

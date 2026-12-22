@@ -1,5 +1,5 @@
 {
-  "name": "@klizer/web-monitor",
+  "name": "@deekshithnb/web-monitor",
   "version": "1.0.0",
   "description": "Connects a Next.js site to Web Monitor: the browser script, server errors, request traces and logs",
   "license": "UNLICENSED",
