@@ -1,0 +1,123 @@
+name: Publish package
+
+# Publishes packages/next to npm (as @klizer/web-monitor) and to GitHub
+# Packages (as @<repository owner>/web-monitor: GitHub requires the scope to
+# match the owner). Runs when a tag web-monitor-v<version> is pushed, the
+# version matching packages/next/package.json, or by hand from the Actions tab.
+#
+# npm needs an NPM_TOKEN secret (an npm automation token that can publish to
+# the @klizer scope). GitHub Packages uses the workflow's own token.
+
+on:
+  push:
+    tags:
+      - "web-monitor-v*"
+  workflow_dispatch:
+    inputs:
+      npm:
+        description: Publish to npm
+        type: boolean
+        default: true
+      github:
+        description: Publish to GitHub Packages
+        type: boolean
+        default: true
+
+concurrency:
+  group: publish-package
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Version matches the tag
+        id: version
+        run: |
+          version=$(node -p "require('./packages/next/package.json').version")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "web-monitor-v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match packages/next/package.json version ${version}"
+            exit 1
+          fi
+
+      # The kit and package tests need no database; a set MONGODB_URI keeps
+      # the test setup from starting one.
+      - name: Package and kit tests
+        run: npx vitest run tests/package tests/kit
+        env:
+          MONGODB_URI: mongodb://127.0.0.1:1
+
+  npm:
+    needs: check
+    if: github.event_name == 'push' || inputs.npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # provenance: links the published package to this run
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Install
+        run: npm ci
+
+      - name: Publish
+        working-directory: packages/next
+        run: npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  github:
+    needs: check
+    if: github.event_name == 'push' || inputs.github
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://npm.pkg.github.com
+
+      - name: Install
+        run: npm ci
+
+      # Only the name changes: init writes whatever name the package has
+      # into the site's files.
+      - name: Name the package after the repository owner
+        working-directory: packages/next
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          npm pkg set name="@${owner}/web-monitor"
+          npm pkg set publishConfig.registry=https://npm.pkg.github.com
+
+      - name: Publish
+        working-directory: packages/next
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

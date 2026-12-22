@@ -171,7 +171,7 @@ function addScriptToLayout() {
   // Exactly one </body>, either on its own line or on the <body> line
   // (create-next-app writes <body>{children}</body>).
   const closes = source.split("</body>").length - 1;
-  const imports = [...source.matchAll(/^import[\s\S]*?from\s+["'][^"']+["'];?[ \t]*$/gm)];
+  const imports = [...source.matchAll(/^import\s(?:[^;'"]*?\sfrom\s*)?["'][^"']+["'];?[ \t]*$/gm)];
   if (closes !== 1 || !imports.length) return todo.push(`${manual}; could not find a single </body> in ${show(layout)}`);
 
   const lines = source.split("\n");
@@ -189,7 +189,7 @@ function addScriptToLayout() {
   let next = lines.join("\n");
 
   const importLine = 'import { WebMonitorScript } from "../lib/web-monitor/WebMonitorScript";';
-  const lastImport = [...next.matchAll(/^import[\s\S]*?from\s+["'][^"']+["'];?[ \t]*$/gm)].at(-1);
+  const lastImport = [...next.matchAll(/^import\s(?:[^;'"]*?\sfrom\s*)?["'][^"']+["'];?[ \t]*$/gm)].at(-1);
   const at = lastImport.index + lastImport[0].length;
   next = next.slice(0, at) + `\n${importLine}` + next.slice(at);
   writeFileSync(layout, next);

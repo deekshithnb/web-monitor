@@ -69,16 +69,17 @@ npm start
 npm test
 ```
 
-Runs the whole suite (about 150 tests, under 10 seconds) with [Vitest](https://vitest.dev). Integration tests use a real MongoDB: a temporary MongoDB 8 that the tests start and stop themselves (downloaded once on first run), or the server in `MONGODB_URI` if set. Each test file gets its own database, dropped afterwards. `npm run test:watch` reruns tests on save.
+Runs the whole suite (about 160 tests, under 10 seconds) with [Vitest](https://vitest.dev). Integration tests use a real MongoDB: a temporary MongoDB 8 that the tests start and stop themselves (downloaded once on first run), or the server in `MONGODB_URI` if set. Each test file gets its own database, dropped afterwards. `npm run test:watch` reruns tests on save.
 
 | Folder | Covers |
 | --- | --- |
 | `tests/unit` | Error grouping (fingerprints), the ingest formats, privacy scrubbing (emails, cards, tokens, query strings), alert rule and channel forms, release comparison, deploy reports, sign-in tokens and roles, filters, chart buckets, formatting, stack parsing |
 | `tests/integration` | `/ingest` (keys, limits, what is stored), issues (grouping, reopening, ignored, first release), every alert rule end to end with a signed webhook, cooldowns and the run lock, the Issues / Logs / Live / Releases / Performance / Metrics queries, source map upload and stack resolving, `/api/deploys`, `/api/sourcemaps`, `/api/alerts/check`, `/api/live` |
 | `tests/browser` | The browser script in a simulated browser: page views, errors and noise filters, ignore rules, consent, sampling, `traceparent` headers, page load time, the live visitor tab id and nothing else stored, bots |
-| `tests/kit` | `install.mjs` on a throwaway Next.js project, `mark-deploy.mjs` on simulated GitHub Actions and Amplify builds, `upload-sourcemaps.mjs`, and the Next.js kit's settings and script route |
+| `tests/kit` | `install.mjs` on a throwaway Next.js project, `mark-deploy.mjs` on simulated GitHub Actions and Amplify builds, `upload-sourcemaps.mjs`, and the Next.js kit's settings (app id from package.json) and script route |
+| `tests/package` | The `@klizer/web-monitor` npm package: its catch-all route, `web-monitor init` on throwaway projects (fresh, `src/`, existing files, run twice) and the packed package's files and entry points |
 
-**CI.** `.github/workflows/ci.yml` runs on every push and pull request: install, build the browser script, type check, tests (against a MongoDB 8 service container), `next build`, and a size budget that fails if the browser script grows past 12 KB gzipped.
+**CI.** `.github/workflows/ci.yml` runs on every push and pull request: install, build the browser script, type check, tests (against a MongoDB 8 service container), `next build`, and a size budget that fails if the browser script grows past 12 KB gzipped. `.github/workflows/publish-package.yml` publishes the Next.js package (`packages/next`) to npm and GitHub Packages when a `web-monitor-v<version>` tag is pushed.
 
 ## Configuration
 
@@ -155,9 +156,9 @@ These go on the **site** you connect, not on the monitor ([Integrate a Site](#in
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `WEB_MONITOR_URL` | Yes | The monitor's URL. Empty = monitoring off |
+| `WEB_MONITOR_URL` | Yes | The monitor's URL. Empty = monitoring off, and no browser script |
 | `WEB_MONITOR_KEY` | Yes | The monitor's `INGEST_KEY`. Server only: never prefix it with `NEXT_PUBLIC_` |
-| `WEB_MONITOR_APP_ID` | Yes | App id shown in the dashboard. Empty = no browser script |
+| `WEB_MONITOR_APP_ID` | Good to have | App id shown in the dashboard. Defaults to the project's package.json name (without its `@scope/`) |
 | `WEB_MONITOR_ENV` | Good to have | Environment, e.g. `production`; defaults to `NODE_ENV` |
 | `WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash; needed for the release filter and source maps. On Vercel it defaults to the deployed commit |
 | `WEB_MONITOR_TRACE_SAMPLE_RATE` | No (`1`) | Share of server requests traced, `0`–`1`, for busy sites |
@@ -313,7 +314,15 @@ A site with a separate front end and back end uses two paths, for example **B** 
 
 #### Path A: Next.js (App Router)
 
-**A1. Run one command** from this repository, with your monitor's details:
+**A1. Run one command** in your Next.js project:
+
+```bash
+npx @klizer/web-monitor init
+```
+
+It asks for the monitor URL and ingest key, installs the [`@klizer/web-monitor` package](packages/next/README.md), and adds three small things: a one-line `instrumentation.ts`, a one-line route at `app/api/web-monitor/[...path]/route.ts`, and `<WebMonitor />` in the root layout. The URL and key go to `.env.local`; on your host set only `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` (the app id defaults to the package.json name). Updates are `npm update @klizer/web-monitor`. Import `log`, `traceUpstream` and `recordServerError` from `@klizer/web-monitor/server`; deploy reports and source maps are `npx web-monitor mark-deploy` and `npx web-monitor upload-sourcemaps`. The package is published to npm as `@klizer/web-monitor` and to GitHub Packages as `@deekshithnb/web-monitor` by `.github/workflows/publish-package.yml` when a `web-monitor-v<version>` tag is pushed; GitHub Packages needs a `.npmrc` with a token ([package README](packages/next/README.md#install)). Before the first release, install from a tarball: `npm pack` in `packages/next`, then `npm i ./klizer-web-monitor-1.0.0.tgz` and `npx web-monitor init`.
+
+**Or copy the kit files into the project** instead of using the package, from this repository:
 
 ```bash
 node kit/install.mjs nextjs ../my-shop --url https://monitor.example.com --key <INGEST_KEY> --app my-shop
@@ -742,6 +751,7 @@ More cases are in the [integration guide](docs/integration-guide.md#7-troublesho
 ├── instrumentation.ts        # Alert check timer on long-running servers
 ├── Dockerfile, docker-compose.yml, .env.template   # Self-hosting (docs/deploy.md)
 ├── kit/                      # Instrumentation kit copied into monitored apps (kit/README.md)
+├── packages/next/            # The kit as an npm package, @klizer/web-monitor, with `npx … init` (packages/next/README.md)
 ├── src/monitor.ts            # Browser script source
 └── tsup.config.ts            # Builds public/monitor/v2.js
 ```
