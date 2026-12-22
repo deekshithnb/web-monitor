@@ -175,6 +175,9 @@ describe("built package", () => {
 
     const pkg = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
     expect(pkg.name).toBe(NAME);
+    // Optional peers: `npx … init` must not download Next.js and React just
+    // to run the setup command (sites already have both).
+    for (const peer of Object.keys(pkg.peerDependencies)) expect(pkg.peerDependenciesMeta?.[peer]?.optional, peer).toBe(true);
     for (const entry of Object.values(pkg.exports as Record<string, { default?: string }>)) {
       if (typeof entry === "object") expect(existsSync(join(PKG, entry.default!))).toBe(true);
     }

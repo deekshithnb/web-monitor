@@ -1,6 +1,6 @@
 {
   "name": "@deekshithnb/web-monitor",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Connects a Next.js site to Web Monitor: the browser script, server errors, request traces and logs",
   "license": "UNLICENSED",
   "repository": {
@@ -48,6 +48,14 @@
   "peerDependencies": {
     "next": ">=15.3.0",
     "react": ">=19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=20.9"
