@@ -69,7 +69,7 @@ WEB_MONITOR_CAPTURE_CONSOLE=                      # optional; false = don't send
 
 That's the setup. The steps below are optional.
 
-**Script options.** `<WebMonitorScript />` takes `consent`, `sampleRate`, `ignoreErrors`, `ignoreUrls`, `sessions`, `clickText`, `traceRequests`, `traceOrigins` and `nonce` (see [script settings](../docs/integration-guide.md#31-script-settings)). With a consent banner, either render it only after the visitor accepts, or render `<WebMonitorScript consent="required" />` always and call `window.WebMonitor?.setConsent(true)` when they accept.
+**Script options.** `<WebMonitorScript />` takes `consent`, `sampleRate`, `ignoreErrors`, `ignoreUrls`, `traceRequests`, `traceOrigins` and `nonce` (see [script settings](../docs/integration-guide.md#31-script-settings)). With a consent banner, either render it only after the visitor accepts, or render `<WebMonitorScript consent="required" />` always and call `window.WebMonitor?.setConsent(true)` when they accept.
 
 **Earlier kit versions** used a rewrite in `next.config.ts` for `/api/web-monitor/monitor.js`. It can stay (the new route takes over the same path) or be removed.
 
@@ -93,7 +93,7 @@ export default function ProductPage() {
 }
 ```
 
-A browser error on that page then shows **Open the request trace** in the monitor. Requests the page makes later need nothing extra: the browser script adds a `traceparent` header to the site's own `fetch` and XHR calls, and the kit continues that trace (see the [integration guide](../docs/integration-guide.md#35-request-traces)). `TraceMeta` reads the current request (`connection()`), so that part of the page renders per request; with `cacheComponents` the `<Suspense>` is required, and without it the whole page becomes dynamic. Leave it out of pages you want fully static.
+A browser error on that page then shows **Open the request trace** in the monitor. Requests the page makes later need nothing extra: the browser script adds a `traceparent` header to the site's own `fetch` and XHR calls, and the kit continues that trace (see the [integration guide](../docs/integration-guide.md#34-request-traces)). `TraceMeta` reads the current request (`connection()`), so that part of the page renders per request; with `cacheComponents` the `<Suspense>` is required, and without it the whole page becomes dynamic. Leave it out of pages you want fully static.
 
 ### 4. Use it in your code
 

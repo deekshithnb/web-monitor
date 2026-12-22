@@ -6,8 +6,6 @@ import { errorTitle, formatBucket, formatCount, formatTime } from "@/lib/format"
 import { lastIssueChange } from "@/lib/audit";
 import { getIssue, parseIssueId } from "@/lib/issues";
 import { canEdit } from "@/lib/session";
-import { Timeline } from "@/components/Timeline";
-import { errorAnchor, sessionHref, type TimelineItem } from "@/lib/sessions";
 import type { ResolvedStack } from "@/lib/sourcemaps";
 import type { AuditDoc, ErrorDoc, IssueStatus } from "@/lib/types";
 import { changeIssueStatus } from "../actions";
@@ -119,7 +117,6 @@ function IssueDetail({
       <section className="grid" aria-label="Summary">
         <FactCard label="Events in range" value={formatCount(d.inRange)} />
         <FactCard label="Events all time" value={formatCount(issue.count)} />
-        {issue.source === "browser" ? <FactCard label="Sessions affected" value={formatCount(d.sessions)} /> : null}
         <FactCard label="First seen" value={formatTime(issue.firstSeen)} />
         <FactCard label="Last seen" value={formatTime(issue.lastSeen)} />
         <FactCard label="Last release" value={issue.lastRelease ?? "—"} />
@@ -167,7 +164,7 @@ function IssueDetail({
 
 const DETAIL_FIELDS = ["digest", "method", "routeType", "renderSource", "filename", "line"] as const;
 
-type OccurrenceData = ErrorDoc & { resolved: ResolvedStack | null; before: TimelineItem[] };
+type OccurrenceData = ErrorDoc & { resolved: ResolvedStack | null };
 
 function Occurrence({ e, open }: { e: OccurrenceData; open: boolean }) {
   const breadcrumbs = Array.isArray(e.data?.breadcrumbs) ? (e.data.breadcrumbs as unknown[]).map(String) : [];
@@ -185,21 +182,6 @@ function Occurrence({ e, open }: { e: OccurrenceData; open: boolean }) {
         <p>
           <strong>{errorTitle(e.name, e.message)}</strong>
         </p>
-        {e.before.length ? (
-          <>
-            <h3>Before this error</h3>
-            <Timeline
-              items={[...e.before, { ts: e.ts, kind: "error", title: "This error", bad: true, key: `this-${errorAnchor(e)}` }]}
-              origin={e.ts}
-            />
-          </>
-        ) : null}
-        {e.sessionId ? (
-          <p>
-            {/* A full page load, so the browser scrolls to and highlights the error (:target). */}
-            <a href={sessionHref(e.sessionId, undefined, errorAnchor(e))}>Open the session</a>
-          </p>
-        ) : null}
         {e.stack ? (
           <Stack stack={e.stack} resolved={e.resolved} release={e.release} />
         ) : (
@@ -220,8 +202,8 @@ function Occurrence({ e, open }: { e: OccurrenceData; open: boolean }) {
             <Link href={`/traces/${e.traceId}`}>Open the request trace</Link>
           </p>
         ) : null}
-        {/* Breadcrumbs travel inside the error, so they also cover sessions whose steps were not stored. */}
-        {breadcrumbs.length && !e.before.length ? (
+        {/* The page's recent navigations and console errors, sent with the error. */}
+        {breadcrumbs.length ? (
           <>
             <h3>Breadcrumbs</h3>
             <pre>{breadcrumbs.join("\n")}</pre>

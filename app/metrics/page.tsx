@@ -96,7 +96,7 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
         sub="from the browser script"
         values={d.traffic[0].values}
         tone="1"
-        href={withFilters("/sessions")}
+        href={withFilters("/performance")}
       />
       <StatPanel
         title="Failed requests"
@@ -129,12 +129,15 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
           series={[tone(d.errors[0], "1"), tone(d.errors[1], "2")]}
         />
       </Panel>
-      <Panel span={6} title="Traffic" info="Page views and active sessions; the dashed line is the same period before">
+      <Panel span={6} title="Traffic" info="Page views; the dashed line is the same period before">
         <TimeSeries
           {...chart}
-          label="Page views, sessions and the previous period"
+          label="Page views and the previous period"
           mode="area"
-          series={[tone(d.traffic[0], "1"), tone(d.traffic[1], "7"), tone(d.traffic[2], "prev", true)]}
+          series={[
+            tone(d.traffic[0], "1"),
+            tone(d.traffic[1], "prev", true),
+          ]}
         />
       </Panel>
 

@@ -104,7 +104,7 @@ export function describeRule(rule: Pick<AlertRuleDoc, "kind" | "params" | "sourc
     case "upstream_failing":
       return `${p.callName ? `“${p.callName}”` : "Any upstream call"} fails ${p.failurePercent}%+ of ${p.minCalls}+ calls in ${p.windowMinutes} min`;
     case "bad_release":
-      return `A release from the last ${p.windowHours} h has ${p.factor}× the previous error rate (and ${p.minRatePercent}%+), after ${p.minSessions}+ sessions${p.minNewIssues ? `, or ${p.minNewIssues}+ new issues` : ""}`;
+      return `A release from the last ${p.windowHours} h has ${p.factor}× the previous error rate (and ${p.minRatePercent}%+), after ${p.minSessions}+ page views${p.minNewIssues ? `, or ${p.minNewIssues}+ new issues` : ""}`;
   }
 }
 
@@ -154,7 +154,7 @@ export function parseRuleForm(form: FormData): RuleFormResult {
       };
     } else if (kind === "bad_release") {
       params = {
-        minSessions: intField(form, "minSessions", "Minimum sessions", 1, 1_000_000),
+        minSessions: intField(form, "minSessions", "Minimum page views", 1, 1_000_000),
         factor: intField(form, "factor", "Times the previous rate", 1, 100),
         minRatePercent: intField(form, "minRatePercent", "Minimum error rate", 0, 100),
         minNewIssues: intField(form, "minNewIssues", "New issues", 0, 10_000),

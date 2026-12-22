@@ -83,7 +83,7 @@ function ReleaseView({ d }: { d: Detail }) {
         <FactCard label="Live (first data)" value={deploy.firstSeenAt ? formatTime(deploy.firstSeenAt) : "No data yet"} />
         <FactCard label="Reported by pipeline" value={deploy.reportedAt ? formatTime(deploy.reportedAt) : "Not reported"} />
         <FactCard label="Previous release" value={previous ? previous.release : "None (first seen)"} />
-        <FactCard label="Sessions" value={formatCount(stats.sessions)} />
+        <FactCard label="Page views" value={formatCount(stats.pageViews)} />
       </section>
 
       <section className="card section">
@@ -96,11 +96,10 @@ function ReleaseView({ d }: { d: Detail }) {
           numeric={[1, 2]}
           empty=""
           rows={[
-            ["Sessions with an error", <Delta key="a" now={stats.sessions ? stats.errorSessions / stats.sessions : null} before={previousStats?.sessions ? previousStats.errorSessions / previousStats.sessions : null} unit="rate" />, previousStats?.sessions ? percent(previousStats.errorSessions / previousStats.sessions) : "—"],
+            ["Browser errors per 100 page views", <Delta key="p" now={stats.pageViews ? (stats.errors - stats.serverErrors) / stats.pageViews : null} before={previousStats?.pageViews ? (previousStats.errors - previousStats.serverErrors) / previousStats.pageViews : null} unit="per100" />, previousStats?.pageViews ? (((previousStats.errors - previousStats.serverErrors) / previousStats.pageViews) * 100).toFixed(1) : "—"],
             ["Server requests with an error", <Delta key="b" now={stats.requests ? stats.serverErrors / stats.requests : null} before={previousStats?.requests ? previousStats.serverErrors / previousStats.requests : null} unit="rate" />, previousStats?.requests ? percent(previousStats.serverErrors / previousStats.requests) : "—"],
             ["Errors", formatCount(stats.errors), previousStats ? formatCount(previousStats.errors) : "—"],
             ["New issues", formatCount(stats.newIssues), previousStats ? formatCount(previousStats.newIssues) : "—"],
-            ["Sessions", formatCount(stats.sessions), previousStats ? formatCount(previousStats.sessions) : "—"],
             ["Page views", formatCount(stats.pageViews), previousStats ? formatCount(previousStats.pageViews) : "—"],
             ["Server requests", formatCount(stats.requests), previousStats ? formatCount(previousStats.requests) : "—"],
             ["LCP p75", <Delta key="c" now={stats.lcp} before={previousStats?.lcp ?? null} unit="ms" />, previousStats?.lcp ? <Delta key="d" now={previousStats.lcp} before={null} unit="ms" /> : "—"],
