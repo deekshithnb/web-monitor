@@ -9,7 +9,9 @@
 //   - installs this package with the project's package manager
 //   - creates instrumentation.ts and app/api/web-monitor/[...path]/route.ts, one line each
 //   - adds <WebMonitor /> to the root layout
-//   - writes the settings to .env.local
+//   - writes the settings to .env.production, a file you commit: Next.js reads
+//     it at build time and when the server runs, so hosts such as AWS Amplify
+//     (whose console variables reach only the build) need no other setup
 // It never overwrites a file; what it cannot do safely is listed at the end.
 
 import { spawnSync } from "node:child_process";
@@ -125,18 +127,11 @@ async function init(args) {
   if (proxy) {
     todo.push(`${show(proxy)}: if it requires sign-in or rewrites /api/*, let /api/web-monitor/* through`);
   }
-  if (existsSync(join(projectDir, "amplify.yml"))) {
-    todo.push(
-      "AWS Amplify: its variables reach the build but not the running server. In amplify.yml, before `npm run build`, add:\n" +
-        '       - echo "WEB_MONITOR_RELEASE=${AWS_COMMIT_ID:0:12}" >> .env.production\n' +
-        "       - env | grep -e ^WEB_MONITOR_ >> .env.production",
-    );
-  }
-  todo.push("On your host (production), set WEB_MONITOR_URL and WEB_MONITOR_KEY");
+  todo.push("Commit .env.production with the other files. Nothing to set on your host: variables set there still take precedence");
 
   console.log("\nStill to do:");
   todo.forEach((item, i) => console.log(`  ${i + 1}. ${item}`));
-  console.log(`\nThen run the site, open a few pages and check the monitor's dashboard.`);
+  console.log(`\nTo try it locally: npm run build && npm start (next dev does not read .env.production), open a few pages and check the monitor's dashboard.`);
 }
 
 function addToLayout(root, show, todo) {
@@ -172,7 +167,7 @@ function addToLayout(root, show, todo) {
 }
 
 async function writeEnv(projectDir, flags, pkg, show, todo) {
-  const file = join(projectDir, ".env.local");
+  const file = join(projectDir, ".env.production");
   const current = existsSync(file) ? readFileSync(file, "utf8") : "";
   // NEXT_PUBLIC_WEB_MONITOR_* are the names of earlier kit versions, which still work.
   const value = (name) =>
@@ -195,7 +190,7 @@ async function writeEnv(projectDir, flags, pkg, show, todo) {
 
   if (add.length) {
     const block =
-      `${current ? (current.endsWith("\n") ? "\n" : "\n\n") : ""}# Web Monitor. Set the same URL and key on your host for production.\n` +
+      `${current ? (current.endsWith("\n") ? "\n" : "\n\n") : ""}# Web Monitor. Committed with the code; the key only lets the site send data, not read it.\n` +
       add.map(([name, v]) => `${name}=${v}`).join("\n") +
       "\n";
     appendFileSync(file, block);
@@ -203,16 +198,18 @@ async function writeEnv(projectDir, flags, pkg, show, todo) {
   }
   const written = readFileSync(file, "utf8");
   const empty = ["WEB_MONITOR_URL", "WEB_MONITOR_KEY"].filter((name) => !written.match(new RegExp(`^\\s*${name}\\s*=(.*)$`, "m"))?.[1].trim());
-  if (empty.length) todo.push(`Fill in ${empty.join(" and ")} in .env.local`);
+  if (empty.length) todo.push(`Fill in ${empty.join(" and ")} in .env.production`);
   if (!flags.app && !process.env.WEB_MONITOR_APP_ID && pkg.name) {
     console.log(`app id   ${pkg.name.replace(/^@[^/]+\//, "")} (from package.json; set WEB_MONITOR_APP_ID to change it)`);
   }
 
-  // The key is a secret: make sure git ignores the file.
+  // The file must reach the build, so git must not ignore it. create-next-app
+  // ignores ".env*"; an exception after it lets this one file through.
   const gitignore = join(projectDir, ".gitignore");
-  const ignored = existsSync(gitignore) && /^\s*\.env(\*|\.local|\*\.local)?\s*$/m.test(readFileSync(gitignore, "utf8"));
-  if (!ignored) {
-    writeFileSync(gitignore, `${existsSync(gitignore) ? readFileSync(gitignore, "utf8").replace(/\n?$/, "\n") : ""}.env*.local\n`);
-    console.log(`updated  ${show(gitignore)}  (.env*.local)`);
+  const rules = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
+  const ignored = /^[ \t]*\/?\.env(\*|\.\*|\.production)[ \t]*$/m.test(rules) && !/^[ \t]*!\/?\.env\.production[ \t]*$/m.test(rules);
+  if (ignored) {
+    writeFileSync(gitignore, `${rules.replace(/\n?$/, "\n")}# Web Monitor settings, committed on purpose\n!.env.production\n`);
+    console.log(`updated  ${show(gitignore)}  (!.env.production, so the file is committed)`);
   }
 }
