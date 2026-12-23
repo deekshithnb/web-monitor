@@ -104,8 +104,16 @@ describe("kit settings: app id and script", () => {
     const { WebMonitorScript } = await import("../../kit/nextjs/lib/web-monitor/WebMonitorScript");
     expect(WebMonitorScript({})).toBeNull();
     vi.stubEnv("WEB_MONITOR_URL", "https://monitor.test");
-    const el = WebMonitorScript({}) as { props: Record<string, unknown> };
-    expect(el.props).toMatchObject({ src: "/api/web-monitor/monitor.js", "data-endpoint": "/api/web-monitor/ingest", "data-app-id": "web-monitor" });
+    const el = WebMonitorScript({ consent: "required", sampleRate: 0.5, nonce: "n" }) as {
+      props: { attributes: Record<string, unknown>; nonce?: string };
+    };
+    expect(el.props.nonce).toBe("n");
+    expect(el.props.attributes).toMatchObject({
+      "data-endpoint": "/api/web-monitor/ingest",
+      "data-app-id": "web-monitor",
+      "data-consent": "required",
+      "data-sample-rate": "0.5",
+    });
   });
 });
 

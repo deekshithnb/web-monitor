@@ -1,10 +1,11 @@
-import Script from "next/script";
+import { WebMonitorLoader } from "./WebMonitorLoader";
 import { webMonitorSettings } from "./settings";
 
 // Web Monitor kit for Next.js: the browser script. Render it once, in the
 // root layout. It loads /api/web-monitor/monitor.js and sends through
 // /api/web-monitor/ingest, both routes of this site that the kit adds.
-// Nothing renders when WEB_MONITOR_URL is not set.
+// Nothing renders when WEB_MONITOR_URL is not set. The settings are read
+// here, on the server; WebMonitorLoader adds the script in the browser.
 
 type Props = {
   /**
@@ -38,21 +39,20 @@ export function WebMonitorScript({
   const { url, appId, env, release } = webMonitorSettings();
   if (!url || !appId) return null;
   return (
-    <Script
-      id="web-monitor"
-      src="/api/web-monitor/monitor.js"
-      strategy="afterInteractive"
+    <WebMonitorLoader
       nonce={nonce}
-      data-endpoint="/api/web-monitor/ingest"
-      data-app-id={appId}
-      data-env={env}
-      data-release={release}
-      data-consent={consent}
-      data-sample-rate={sampleRate}
-      data-ignore-errors={ignoreErrors}
-      data-ignore-urls={ignoreUrls}
-      data-trace-requests={traceRequests === false ? "false" : undefined}
-      data-trace-origins={traceOrigins?.length ? traceOrigins.join(",") : undefined}
+      attributes={{
+        "data-endpoint": "/api/web-monitor/ingest",
+        "data-app-id": appId,
+        "data-env": env,
+        "data-release": release,
+        "data-consent": consent,
+        "data-sample-rate": sampleRate === undefined ? undefined : String(sampleRate),
+        "data-ignore-errors": ignoreErrors,
+        "data-ignore-urls": ignoreUrls,
+        "data-trace-requests": traceRequests === false ? "false" : undefined,
+        "data-trace-origins": traceOrigins?.length ? traceOrigins.join(",") : undefined,
+      }}
     />
   );
 }
