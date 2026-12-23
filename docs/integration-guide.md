@@ -36,7 +36,7 @@ Choose for your app:
 
 ## 2. Next.js (App Router)
 
-**Simplest:** run `npx @deekshithnb/web-monitor init` in your project. It installs the [`@deekshithnb/web-monitor` package](../packages/next/README.md) and adds a one-line `instrumentation.ts`, a one-line route at `app/api/web-monitor/[...path]/route.ts` and `<WebMonitor />` in the root layout; on your host set `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` (the app ID defaults to your package.json name). The package is built from the kit below, so everything in this section applies to it; import from `@deekshithnb/web-monitor/server` instead of `lib/web-monitor/server.ts`.
+**Simplest:** run `npx @deekshithnb/web-monitor init` in your project. It installs the [`@deekshithnb/web-monitor` package](../packages/next/README.md) and adds a one-line `instrumentation.ts`, a one-line route at `app/api/web-monitor/[...path]/route.ts` and `<WebMonitor />` in the root layout. The URL and key go to `.env.production`, which you commit: the host needs no variables, and AWS Amplify no `amplify.yml` changes (the app ID defaults to your package.json name). The package is built from the kit below, so everything in this section applies to it; import from `@deekshithnb/web-monitor/server` instead of `lib/web-monitor/server.ts`.
 
 Or use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files you copy into your project. It covers the browser script, server errors, request traces, logs, calls to other services, and links from browser errors to their server trace. Setup takes about 5 minutes; the steps are in the [kit README](../kit/README.md#nextjs):
 
@@ -56,7 +56,7 @@ Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/se
 
 - **Vercel, Netlify, Node server:** environment variables are available at runtime; nothing extra.
 - **Serverless platforms** (Vercel functions, Amplify compute, Lambda) may pause the process right after a response. Spans and errors are sent every 2 seconds, so the last batch can arrive late (on the next request) or be lost when the instance shuts down.
-- **AWS Amplify:** console variables reach the build but not the running server. Write the server variables into `.env.production` in `amplify.yml`'s build phase, before `npm run build`:
+- **AWS Amplify:** with the package, nothing to do: its settings are in the committed `.env.production`. With the copied kit, console variables reach the build but not the running server. Write the server variables into `.env.production` in `amplify.yml`'s build phase, before `npm run build`:
 
   ```yaml
   - env | grep -e ^WEB_MONITOR_ >> .env.production

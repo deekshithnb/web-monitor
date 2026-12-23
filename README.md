@@ -314,15 +314,23 @@ A site with a separate front end and back end uses two paths, for example **B** 
 
 #### Path A: Next.js (App Router)
 
-**A1. Run one command** in your Next.js project:
+**A1. Install the package.** In your Next.js project (App Router, Next.js 15.3+), with the monitor URL and `INGEST_KEY` from Step 1:
 
 ```bash
 npx @deekshithnb/web-monitor init
 ```
 
-It asks for the monitor URL and ingest key, installs the [`@deekshithnb/web-monitor` package](packages/next/README.md), and adds three small things: a one-line `instrumentation.ts`, a one-line route at `app/api/web-monitor/[...path]/route.ts`, and `<WebMonitor />` in the root layout. The URL and key go to `.env.local`; on your host set only `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` (the app id defaults to the package.json name). Updates are `npm update @deekshithnb/web-monitor`. Import `log`, `traceUpstream` and `recordServerError` from `@deekshithnb/web-monitor/server`; deploy reports and source maps are `npx web-monitor mark-deploy` and `npx web-monitor upload-sourcemaps`. The package is published as `@deekshithnb/web-monitor` to npm and to GitHub Packages by `.github/workflows/publish-package.yml` when a `web-monitor-v<version>` tag is pushed; GitHub Packages needs a `.npmrc` with a token ([package README](packages/next/README.md#install)). Before the first release, install from a tarball: `npm pack` in `packages/next`, then `npm i ./deekshithnb-web-monitor-1.0.0.tgz` and `npx web-monitor init`.
+It installs [`@deekshithnb/web-monitor`](packages/next/README.md), creates a one-line `instrumentation.ts` and a one-line route at `app/api/web-monitor/[...path]/route.ts`, adds `<WebMonitor />` to the root layout, and writes the URL and key to `.env.production`. It never overwrites a file; anything it could not do safely (an existing `instrumentation.ts`, a `proxy.ts` that guards `/api/*`) is printed under **Still to do** with the lines to add.
 
-**Or copy the kit files into the project** instead of using the package, from this repository:
+**A2. Try it, commit, deploy.**
+
+1. `npm run build && npm start` (`next dev` does not read `.env.production`), open a few pages, and check that `/api/web-monitor/ingest` answers `204` in DevTools → Network and that page views appear on the monitor.
+2. Commit the changed files, **`.env.production` included** (`init` adds `!.env.production` to `.gitignore` if needed).
+3. Deploy. Nothing to set on the host: Next.js reads `.env.production` at build and runtime, so Vercel, AWS Amplify (no `amplify.yml` changes), EC2 and Docker all work the same. The ingest key is in git this way; it can only send data.
+
+That's the setup. The full steps, settings and upgrade notes are in the [package README](packages/next/README.md#installation). In the optional steps A3–A5 below, use `<WebMonitor />` for `<WebMonitorScript />` and import from `@deekshithnb/web-monitor` and `@deekshithnb/web-monitor/server` instead of `@/lib/web-monitor/…`: the props and functions are the same. Updates are `npm update @deekshithnb/web-monitor`; deploy reports and source maps are `npx web-monitor mark-deploy` and `npx web-monitor upload-sourcemaps`.
+
+**Or copy the kit files into the project** instead of using the package, for projects that want to change them. From this repository:
 
 ```bash
 node kit/install.mjs nextjs ../my-shop --url https://monitor.example.com --key <INGEST_KEY> --app my-shop
@@ -354,7 +362,7 @@ The kit files it adds:
 | `app/api/web-monitor/ingest/route.ts` | Forwards browser data to the monitor and adds the key |
 | `scripts/upload-sourcemaps.mjs` | Source map upload for the build pipeline ([Step 3](#step-3-readable-stack-traces-source-maps)) |
 
-**A2. Set the same variables on your host** for production (for example Vercel → **Settings → Environment Variables**):
+With the copied kit, **set the same variables on your host** for production (for example Vercel → **Settings → Environment Variables**; on AWS Amplify also see [§2.1 of the integration guide](docs/integration-guide.md#21-hosting-notes)):
 
 ```env
 WEB_MONITOR_URL=https://monitor.example.com   # empty = monitoring off
@@ -364,7 +372,7 @@ WEB_MONITOR_ENV=production                      # optional; defaults to NODE_ENV
 WEB_MONITOR_RELEASE=                            # optional; on Vercel it defaults to the deployed commit
 ```
 
-That's the setup. Deploy, and the site reports browser data, server errors, request traces and logs. The steps below are optional.
+Deploy, and the site reports browser data, server errors, request traces and logs. The steps below are optional, for the package and the kit alike.
 
 **A3. Script options (optional).** Pass props to `<WebMonitorScript />` in the root layout:
 

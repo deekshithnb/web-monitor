@@ -2,59 +2,151 @@
 
 Connects a Next.js (App Router) site to Web Monitor: page views, Web Vitals, page load time, browser errors and failed requests from the browser; server errors, request traces, logs and calls to other services from the server.
 
-## Install
+## Installation
 
-The package is published in two places, with the same name and code:
+### Before you start
 
-| Registry | Name | Needs |
+- A Next.js **App Router** site, Next.js 15.3 or later, Node.js 20.9 or later.
+- A running Web Monitor, and two values from it:
+  - **Monitor URL**, for example `https://web-monitor-shop.vercel.app` (no `/` at the end). `https://<monitor URL>/healthz` should answer `ok`.
+  - **Ingest key**: the monitor's `INGEST_KEY` environment variable.
+- One monitor per production site: the dashboard does not filter by app yet, so two sites on one monitor mix their numbers.
+
+### 1. Run the setup command
+
+In the site's folder:
+
+```bash
+npx @deekshithnb/web-monitor init
+```
+
+Enter the monitor URL and ingest key when asked, or pass them: `--url https://<monitor URL> --key <ingest key>`. Other options: `--app <id>` and `--env staging`, and `--no-install`, `--no-env`, `--no-layout` to skip a step.
+
+It makes these changes, never overwriting a file:
+
+| File | Change |
+| --- | --- |
+| `package.json` | Adds `@deekshithnb/web-monitor` (npm, pnpm, yarn or bun, whichever the project uses) |
+| `instrumentation.ts` | New, one line: `export { register, onRequestError } from "@deekshithnb/web-monitor/instrumentation";` |
+| `app/api/web-monitor/[...path]/route.ts` | New, one line: `export { GET, POST } from "@deekshithnb/web-monitor/route";` |
+| `app/layout.tsx` | Adds `<WebMonitor />` just before `</body>`, with its import |
+| `.env.production` | Adds `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` |
+| `.gitignore` | Adds `!.env.production`, only if it ignores `.env*` (so the file can be committed) |
+
+Projects with a `src/` folder get the files in `src/`. Running the command again is safe.
+
+### 2. Finish what it lists under "Still to do"
+
+Most projects have nothing here. It lists:
+
+- **An existing `instrumentation.ts`**: it is left unchanged. Add Web Monitor to it:
+
+  ```ts
+  import { register as registerWebMonitor, onRequestError } from "@deekshithnb/web-monitor/instrumentation";
+
+  export { onRequestError }; // or call it from your own onRequestError
+
+  export async function register() {
+    await registerWebMonitor();
+    // …your existing code
+  }
+  ```
+
+- **A `proxy.ts` or `middleware.ts`** that requires sign-in or rewrites `/api/*`: let `/api/web-monitor/*` through, for example `matcher: ["/((?!api/web-monitor|_next/static|_next/image|favicon.ico).*)"]`.
+- **A layout it could not edit**: add the script yourself, inside `<body>` of the root layout:
+
+  ```tsx
+  import { WebMonitor } from "@deekshithnb/web-monitor";
+  // …
+  <body>
+    {children}
+    <WebMonitor />
+  </body>
+  ```
+
+- **Empty settings** (no URL or key entered): fill them in `.env.production`.
+
+### 3. Cookie consent (only if the site has a consent banner)
+
+```tsx
+<WebMonitor consent="required" />
+```
+
+Then call `window.WebMonitor?.setConsent(true)` when the visitor accepts analytics, and `setConsent(false)` when they decline. Nothing is sent before that.
+
+### 4. Try it locally
+
+`next dev` does not read `.env.production` (so development traffic never reaches the monitor); use a production build:
+
+```bash
+npm run build && npm start
+```
+
+Open a few pages, then switch to another tab (this sends the batch). Check:
+
+- DevTools → Network: `/api/web-monitor/monitor.js` answers `200` and `/api/web-monitor/ingest` answers `204`.
+- The monitor, **Last hour**: page views on **Overview**, your routes on **Performance**, requests on **Traces**.
+
+### 5. Commit and deploy
+
+Commit everything the command changed, **`.env.production` included**:
+
+```bash
+git add package.json package-lock.json instrumentation.ts app/api/web-monitor app/layout.tsx .env.production .gitignore
+```
+
+(Use the files your project actually has: `src/…` paths, `pnpm-lock.yaml`, and so on.) Then deploy as usual.
+
+**Nothing to set on the host.** Next.js reads `.env.production` during the build and when the server runs, so this works the same on Vercel, AWS Amplify, EC2 and Docker:
+
+- **AWS Amplify:** no `amplify.yml` changes and no console variables. If you added `WEB_MONITOR_*` lines to `amplify.yml` or variables to the console before, remove them; console variables would take precedence over the file.
+- A variable set on the host always takes precedence over the file, for example `WEB_MONITOR_ENV=staging` on a staging branch.
+
+The ingest key is in git this way. It only lets someone send data to the monitor, never read it. Keep the repository private, and if the key leaks, change `INGEST_KEY` on the monitor and in `.env.production`.
+
+### 6. Check production
+
+After the deploy, browse the live site for a minute, then open the monitor:
+
+- **Overview**: page views and the **Live now** count.
+- **Performance**: your routes with load times and Web Vitals.
+- **Traces** and **Logs**: server requests.
+- **Releases**: the new deploy. Each deploy is its own release: the commit on Vercel, the Next.js build ID elsewhere.
+
+Then add alert rules (email, Slack or webhook) under **Alerts** on the monitor.
+
+### Settings
+
+All optional except the first two; put them in `.env.production` (or on the host):
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| npm | `@deekshithnb/web-monitor` | Nothing: `npx @deekshithnb/web-monitor init` |
-| GitHub Packages | `@deekshithnb/web-monitor` | A `.npmrc` (below); then `npx @deekshithnb/web-monitor init` |
+| `WEB_MONITOR_URL` | none: monitoring off | The monitor's URL |
+| `WEB_MONITOR_KEY` | none | The monitor's `INGEST_KEY`. Never prefix it with `NEXT_PUBLIC_` |
+| `WEB_MONITOR_APP_ID` | the package.json name | App ID shown on the dashboard |
+| `WEB_MONITOR_ENV` | `NODE_ENV` | Environment filter, e.g. `staging` |
+| `WEB_MONITOR_RELEASE` | commit on Vercel, build ID elsewhere | Release name on the Releases page |
+| `WEB_MONITOR_TRACE_SAMPLE_RATE` | `1` | Share of server requests traced (0–1), for busy sites |
+| `WEB_MONITOR_CAPTURE_CONSOLE` | `true` | `false`: don't send server `console.warn` / `console.error` |
 
-Use npm unless you have a reason not to. GitHub's registry asks for a token even to install: add to the site's `.npmrc` (commit this file; the token comes from the environment):
+### Updating
+
+```bash
+npm update @deekshithnb/web-monitor
+```
+
+The files `init` added never change between versions. Sites set up with 1.0.1 or 1.0.2 (settings in `.env.local` and on the host): run `npx web-monitor init` once more to create `.env.production`, commit it, and remove the host variables.
+
+### Installing from GitHub Packages instead of npm
+
+The same package is also on GitHub Packages, which asks for a token even to install. Add to the site's `.npmrc` (commit this file; the token comes from the environment), then follow the steps above:
 
 ```ini
 @deekshithnb:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}
 ```
 
-`GITHUB_PACKAGES_TOKEN` is a GitHub personal access token (classic) with the `read:packages` scope, set on your machine and in the build environment (for example as an AWS Amplify environment variable).
-
-## Set up
-
-In your Next.js project:
-
-```bash
-npx @deekshithnb/web-monitor init
-```
-
-It asks for the monitor URL and ingest key (or pass `--url` and `--key`), then:
-
-| Step | Result |
-| --- | --- |
-| Installs this package | With your package manager (npm, pnpm, yarn or bun) |
-| `instrumentation.ts` | One line: `export { register, onRequestError } from "@deekshithnb/web-monitor/instrumentation";` |
-| `app/api/web-monitor/[...path]/route.ts` | One line: `export { GET, POST } from "@deekshithnb/web-monitor/route";` |
-| Root layout | `<WebMonitor />` before `</body>` |
-| `.env.local` | `WEB_MONITOR_URL` and `WEB_MONITOR_KEY`; git ignores the file |
-
-It never overwrites a file. What it cannot do safely (an existing `instrumentation.ts`, a `proxy.ts` that guards `/api/*`, AWS Amplify settings) is listed at the end with the exact lines to add.
-
-Then set the same two variables on your host for production:
-
-```env
-WEB_MONITOR_URL=https://monitor.example.com
-WEB_MONITOR_KEY=<the monitor's INGEST_KEY>
-```
-
-Optional: `WEB_MONITOR_APP_ID` (default: your package.json name), `WEB_MONITOR_ENV` (default: `NODE_ENV`), `WEB_MONITOR_RELEASE` (default: the deployed commit on Vercel), `WEB_MONITOR_TRACE_SAMPLE_RATE` (0–1, for busy sites). Without `WEB_MONITOR_URL` everything is off.
-
-**AWS Amplify** passes its variables to the build only. In `amplify.yml`, before `npm run build`:
-
-```yaml
-- echo "WEB_MONITOR_RELEASE=${AWS_COMMIT_ID:0:12}" >> .env.production
-- env | grep -e ^WEB_MONITOR_ >> .env.production
-```
+`GITHUB_PACKAGES_TOKEN` is a GitHub personal access token (classic) with the `read:packages` scope, set on your machine and in the build environment. Use npm unless you have a reason not to.
 
 ## Use in your code
 

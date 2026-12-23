@@ -98,25 +98,30 @@ describe("web-monitor init", () => {
     expect(updated).toContain('      <body className="x">\n        {children}\n        <WebMonitor />\n      </body>');
 
     // Only the URL and key: the app ID comes from package.json.
-    const env = read(".env.local");
+    // In .env.production, committed with the code, so hosts such as AWS
+    // Amplify need no variables or build commands.
+    const env = read(".env.production");
     expect(env).toContain("WEB_MONITOR_URL=https://monitor.test\n");
     expect(env).toContain("WEB_MONITOR_KEY=secret\n");
     expect(env).not.toContain("WEB_MONITOR_APP_ID");
-    expect(read(".gitignore")).toContain(".env*.local");
+    expect(existsSync(join(dir, ".env.local"))).toBe(false);
+    // No .gitignore in this project: nothing to change.
+    expect(existsSync(join(dir, ".gitignore"))).toBe(false);
     expect(res.out).toContain("app id   shop-frontend");
-    expect(res.out).toContain("set WEB_MONITOR_URL and WEB_MONITOR_KEY");
+    expect(res.out).toContain("Commit .env.production");
+    expect(res.out).toContain("npm run build && npm start");
   });
 
   it("is safe to run twice and never changes an existing instrumentation file", async () => {
     project({ files: { "instrumentation.ts": "export function register() {}\n" } });
     await init(dir, ["--url", "https://monitor.test", "--key", "k"]);
     const layoutOnce = read("app/layout.tsx");
-    const envOnce = read(".env.local");
+    const envOnce = read(".env.production");
 
     const res = await init(dir, ["--url", "https://other.test", "--key", "other"]);
     expect(res.code).toBe(0);
     expect(read("app/layout.tsx")).toBe(layoutOnce);
-    expect(read(".env.local")).toBe(envOnce);
+    expect(read(".env.production")).toBe(envOnce);
     expect(read("instrumentation.ts")).toBe("export function register() {}\n");
     expect(res.out).toContain("already exists; add Web Monitor to it");
     expect(res.out).toContain("await registerWebMonitor();");
@@ -128,11 +133,33 @@ describe("web-monitor init", () => {
     expect(existsSync(join(dir, "src/instrumentation.ts"))).toBe(true);
     expect(existsSync(join(dir, "src/app/api/web-monitor/[...path]/route.ts"))).toBe(true);
     expect(read("src/app/layout.tsx")).toContain("<WebMonitor />");
-    expect(read(".env.local")).toContain("WEB_MONITOR_APP_ID=elementvape\nWEB_MONITOR_ENV=staging\n");
-    expect(res.out).toContain("Fill in WEB_MONITOR_URL and WEB_MONITOR_KEY in .env.local");
+    expect(read(".env.production")).toContain("WEB_MONITOR_APP_ID=elementvape\nWEB_MONITOR_ENV=staging\n");
+    expect(res.out).toContain("Fill in WEB_MONITOR_URL and WEB_MONITOR_KEY in .env.production");
     expect(res.out).toContain("let /api/web-monitor/* through");
-    expect(res.out).toContain(">> .env.production");
+    // Amplify needs nothing extra: no amplify.yml lines.
+    expect(res.out).not.toContain("amplify.yml");
     expect(res.out).toContain("earlier copy of the kit");
+  });
+
+  it("lets git commit .env.production when the project ignores .env files", async () => {
+    // create-next-app ignores ".env*".
+    project({ files: { ".gitignore": "node_modules\n.env*\n" } });
+    const res = await init(dir, ["--url", "https://monitor.test", "--key", "k"]);
+    expect(res.out).toContain("!.env.production");
+    expect(read(".gitignore")).toBe("node_modules\n.env*\n# Web Monitor settings, committed on purpose\n!.env.production\n");
+    await init(dir);
+    expect(read(".gitignore").match(/!\.env\.production/g)).toHaveLength(1);
+
+    // git agrees: the file is no longer ignored, while .env.local still is.
+    await run("git", ["init", "-q"], dir);
+    expect((await run("git", ["check-ignore", "-q", ".env.production"], dir)).code).toBe(1);
+    expect((await run("git", ["check-ignore", "-q", ".env.local"], dir)).code).toBe(0);
+  });
+
+  it("leaves a .gitignore alone when it does not ignore .env.production", async () => {
+    project({ files: { ".gitignore": "node_modules\n.env*.local\n.env\n" } });
+    await init(dir, ["--url", "https://monitor.test", "--key", "k"]);
+    expect(read(".gitignore")).toBe("node_modules\n.env*.local\n.env\n");
   });
 
   it("writes its own package name, as published under another owner's scope", async () => {

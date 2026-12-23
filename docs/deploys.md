@@ -42,6 +42,8 @@ The kit's install command copies `scripts/mark-deploy.mjs` into your project (`n
 
 ### AWS Amplify (connected to a private GitHub repository)
 
+**With the `@deekshithnb/web-monitor` package and its committed `.env.production`, no `amplify.yml` changes are needed:** each deploy's release is the Next.js build ID, and the deploy appears when its first traffic arrives. The steps below add commit details (author, link) and are optional; if you follow them, the `WEB_MONITOR_RELEASE` line makes the release the commit instead.
+
 Amplify builds from GitHub and exposes the commit as `AWS_COMMIT_ID`. Two things to know:
 
 - Amplify's build variables reach the **build** but not the running server, so write the release into `.env.production` for server-rendered pages.

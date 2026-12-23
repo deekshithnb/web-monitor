@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The Next.js kit's settings and its script route.
@@ -103,5 +106,40 @@ describe("kit settings: app id and script", () => {
     vi.stubEnv("WEB_MONITOR_URL", "https://monitor.test");
     const el = WebMonitorScript({}) as { props: Record<string, unknown> };
     expect(el.props).toMatchObject({ src: "/api/web-monitor/monitor.js", "data-endpoint": "/api/web-monitor/ingest", "data-app-id": "web-monitor" });
+  });
+});
+
+describe("kit settings: release in production", () => {
+  let dir = "";
+  beforeEach(() => {
+    for (const k of ["WEB_MONITOR_RELEASE", "NEXT_PUBLIC_WEB_MONITOR_RELEASE", "VERCEL_GIT_COMMIT_SHA", "AWS_COMMIT_ID"]) vi.stubEnv(k, "");
+    vi.stubEnv("NODE_ENV", "production");
+    dir = mkdtempSync(join(tmpdir(), "wm-build-"));
+    mkdirSync(join(dir, ".next"));
+    writeFileSync(join(dir, ".next/BUILD_ID"), "Xy3_kq9ZtR2mPd7Lw1sAb\n");
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    vi.resetModules();
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const release = async () => (await import("../../kit/nextjs/lib/web-monitor/settings")).webMonitorSettings().release;
+
+  it("uses the Next.js build ID, also on Amplify, whose commit exists only during the build", async () => {
+    expect(await release()).toBe("Xy3_kq9ZtR2mPd7Lw1sAb");
+    vi.stubEnv("AWS_COMMIT_ID", "083e989d1234abcd");
+    // Same release during the build (commit set) as when serving (no commit).
+    expect(await release()).toBe("Xy3_kq9ZtR2mPd7Lw1sAb");
+  });
+
+  it("prefers a set release and the Vercel commit", async () => {
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "9f3c2a1b7d4e6f8091a2");
+    expect(await release()).toBe("9f3c2a1b7d4e");
+    vi.stubEnv("WEB_MONITOR_RELEASE", "2.4.0");
+    expect(await release()).toBe("2.4.0");
+  });
+
+  it("has no release before a build", async () => {
+    rmSync(join(dir, ".next"), { recursive: true });
+    vi.stubEnv("AWS_COMMIT_ID", "");
+    expect(await release()).toBeUndefined();
   });
 });
