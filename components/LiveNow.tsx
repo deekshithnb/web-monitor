@@ -1,7 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { countryFlag, countryName } from "@/lib/geo";
 import type { LiveNow as LiveData } from "@/lib/live";
+import { formatClock } from "@/lib/time";
+import { useTimePrefs } from "./TimeProvider";
+
+const DEVICE_LABEL = { mobile: "Mobile", tablet: "Tablet", desktop: "Desktop", unknown: "Unknown" } as const;
 
 // "Live now" on the home page: visitors active in the last 2 minutes. The
 // server renders the first count; this asks for a new one every 60 seconds
@@ -9,9 +15,8 @@ import type { LiveNow as LiveData } from "@/lib/live";
 
 const REFRESH_MS = 60_000;
 
-const clock = (iso: string) => new Date(iso).toISOString().slice(11, 19) + " UTC";
-
 export function LiveNow({ initial, env }: { initial: LiveData | null; env: string }) {
+  const { prefs } = useTimePrefs();
   const [data, setData] = useState(initial);
   const [failed, setFailed] = useState(!initial);
 
@@ -51,7 +56,7 @@ export function LiveNow({ initial, env }: { initial: LiveData | null; env: strin
         <div className="live-number" title="Each open tab counts once">{data ? data.total.toLocaleString("en-US") : "—"}</div>
         <div className="stat-sub">
           {data?.total === 1 ? "visitor" : "visitors"} active in the last 2 minutes
-          {data ? ` · updated ${clock(data.at)}` : ""}
+          {data ? ` · updated ${formatClock(data.at, prefs)}` : ""}
           {failed ? " · could not refresh" : ""}
         </div>
       </div>
@@ -65,6 +70,40 @@ export function LiveNow({ initial, env }: { initial: LiveData | null; env: strin
                   {p.route}
                 </span>
                 <strong className="num">{p.count.toLocaleString("en-US")}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {data && data.total ? (
+        <div className="live-pages">
+          <div className="stat-label">
+            By device · <Link href="/devices">details</Link>
+          </div>
+          <ul>
+            {(Object.entries(data.devices) as [keyof typeof DEVICE_LABEL, number][])
+              .filter(([, n]) => n > 0)
+              .map(([device, n]) => (
+                <li key={device}>
+                  <span>{DEVICE_LABEL[device]}</span>
+                  <strong className="num">{n.toLocaleString("en-US")}</strong>
+                </li>
+              ))}
+          </ul>
+        </div>
+      ) : null}
+      {data && data.countries?.length ? (
+        <div className="live-pages">
+          <div className="stat-label">
+            By country · <Link href="/traffic">details</Link>
+          </div>
+          <ul>
+            {data.countries.map((c) => (
+              <li key={c.country}>
+                <span className="truncate">
+                  <span aria-hidden="true">{countryFlag(c.country)}</span> {countryName(c.country)}
+                </span>
+                <strong className="num">{c.count.toLocaleString("en-US")}</strong>
               </li>
             ))}
           </ul>

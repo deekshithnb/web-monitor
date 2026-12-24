@@ -7,19 +7,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // absent, so the script falls back to fetch).
 
 type Sent = { type: string; url: string; data: Record<string, unknown>; appId: string; release?: string };
+type Client = { browser: string; os: string; osVersion?: string; device: string };
 const ENDPOINT = "http://monitor.test/ingest";
 
-let batches: { key?: string; events: Sent[] }[] = [];
+let batches: { key?: string; client?: Client; events: Sent[] }[] = [];
 let siteRequests: { url: string; headers: Headers }[] = [];
 let monitor: typeof import("@/src/monitor");
 
-async function load(attrs: Record<string, string> = {}, opts: { ua?: string } = {}) {
+async function load(attrs: Record<string, string> = {}, opts: { ua?: string; touchPoints?: number } = {}) {
   document.head.innerHTML = "";
   const tag = document.createElement("script");
   const all = { "data-app-id": "shop", "data-env": "production", "data-release": "1.2.3", "data-endpoint": ENDPOINT, "data-key": "k", ...attrs };
   for (const [k, v] of Object.entries(all)) tag.setAttribute(k, v);
   document.head.append(tag);
   if (opts.ua) Object.defineProperty(navigator, "userAgent", { value: opts.ua, configurable: true });
+  Object.defineProperty(navigator, "maxTouchPoints", { value: opts.touchPoints ?? 0, configurable: true });
   delete (window as { __WEB_MONITOR_LOADED__?: boolean }).__WEB_MONITOR_LOADED__;
   vi.resetModules();
   monitor = await import("@/src/monitor");
@@ -176,5 +178,88 @@ describe("browser script", () => {
     await send();
     expect(batches).toHaveLength(0);
     Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0", configurable: true });
+  });
+
+  describe("device, browser and OS", () => {
+    const DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0";
+    afterEach(() => Object.defineProperty(navigator, "userAgent", { value: DESKTOP_UA, configurable: true }));
+
+    const clientFor = async (ua: string, touchPoints = 0) => {
+      await load({}, { ua, touchPoints });
+      await send();
+      return batches.at(-1)!.client;
+    };
+
+    it("sends them once per batch, not on each event", async () => {
+      await load({}, { ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+      monitor.captureError(new Error("x"));
+      await send();
+      expect(batches[0].client).toEqual({ browser: "Chrome 131", os: "Windows", osVersion: "10/11", device: "desktop" });
+      expect(ofType("pageview")[0].data).not.toHaveProperty("browser");
+      expect(ofType("error")[0].data).not.toHaveProperty("os");
+    });
+
+    it("tells phones, tablets and desktops apart", async () => {
+      expect(await clientFor("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1")).toEqual({
+        browser: "Safari 17",
+        os: "iOS",
+        osVersion: "17",
+        device: "mobile",
+      });
+      expect(await clientFor("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36")).toEqual({
+        browser: "Samsung Internet 25",
+        os: "Android",
+        osVersion: "14",
+        device: "mobile",
+      });
+      expect(await clientFor("Mozilla/5.0 (Linux; Android 13; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")).toMatchObject({
+        os: "Android",
+        device: "tablet",
+      });
+      expect(await clientFor("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15")).toEqual({
+        browser: "Safari 17",
+        os: "macOS",
+        device: "desktop",
+      });
+    });
+
+    it("recognises an iPad that asks for the desktop site by its touch screen", async () => {
+      const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15";
+      expect(await clientFor(ua, 5)).toMatchObject({ os: "iPadOS", device: "tablet" });
+    });
+
+    it("names in-app browsers rather than the engine they wrap", async () => {
+      expect(
+        await clientFor("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 312.0.0.32.112"),
+      ).toMatchObject({ browser: "Instagram 312", device: "mobile" });
+      expect(await clientFor("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0")).toMatchObject({
+        browser: "Edge 131",
+      });
+    });
+  });
+});
+
+describe("where visits come from", () => {
+  it("says where the visit came from on its first page view only, without ad click ids", async () => {
+    history.replaceState(null, "", "/sale?utm_source=Google&utm_medium=cpc&utm_campaign=xmas&utm_term=secret&gclid=AbC123");
+    Object.defineProperty(document, "referrer", { value: "https://www.google.com/", configurable: true });
+    await load();
+    history.pushState(null, "", "/cart");
+    await send();
+    // Copies loaded by earlier tests report route changes too, never as a landing.
+    const landings = ofType("pageview").filter((p) => p.data.landing);
+    expect(landings).toHaveLength(1);
+    expect(landings[0]).toMatchObject({ url: "/sale" });
+    expect(landings[0].data).toEqual({ landing: true, referrer: "https://www.google.com/", utm: { source: "Google", medium: "cpc", campaign: "xmas" }, paid: true });
+    expect(ofType("pageview").filter((p) => p.url === "/cart").every((p) => Object.keys(p.data).length === 0)).toBe(true);
+    expect(JSON.stringify(batches)).not.toContain("AbC123");
+    expect(JSON.stringify(batches)).not.toContain("secret");
+    Object.defineProperty(document, "referrer", { value: "", configurable: true });
+  });
+
+  it("marks a visit without a referrer or campaign as direct", async () => {
+    await load();
+    await send();
+    expect(ofType("pageview").find((p) => p.data.landing)?.data).toEqual({ landing: true, referrer: null });
   });
 });

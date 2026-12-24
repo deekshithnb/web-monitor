@@ -19,6 +19,13 @@ const ICONS: Record<string, React.ReactNode> = {
   traces: <path d="M4 6h10M8 12h12M6 18h8" />,
   logs: <path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h7" />,
   performance: <path d="M4 18a9 9 0 1 1 16 0M12 14l4-4" />,
+  devices: <path d="M2 5h14v10H2zM6 19h6M9 15v4M18 9h4v11h-4z" />,
+  traffic: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </>
+  ),
   requests: <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />,
   alerts: <path d="M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8M10 21a2 2 0 0 0 4 0" />,
   activity: (

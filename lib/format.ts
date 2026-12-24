@@ -1,4 +1,5 @@
 import type { RangeKey } from "./filters";
+import { formatChartTime, type TimePrefs } from "./time";
 
 /**
  * "Name: message", unless the message already starts with the name, as
@@ -9,11 +10,11 @@ export function errorTitle(name: string | undefined, message: string) {
   return `${name}: ${message}`;
 }
 
+/** Always UTC: for alert messages, which have no viewer. The dashboard shows times with <Time>. */
 export const formatTime = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 
-/** Chart bucket label: the day for 14 days, otherwise month-day and time (UTC). */
-export const formatBucket = (range: RangeKey) => (d: Date) =>
-  range === "14d" ? d.toISOString().slice(0, 10) : d.toISOString().slice(5, 16).replace("T", " ");
+/** Chart bucket label in the viewer's time zone: the day for 14 days, otherwise month-day and time. */
+export const formatBucket = (range: RangeKey) => (d: Date, prefs: TimePrefs) => formatChartTime(d, prefs, range === "14d" ? "day" : "long");
 
 export const formatCount = (n: number) => n.toLocaleString("en-US");
 

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Time } from "@/components/TimeProvider";
 import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { parseFilters, RANGES, type Filters } from "@/lib/filters";
-import { errorTitle, formatBucket, formatCount, formatTime } from "@/lib/format";
+import { errorTitle, formatBucket, formatCount } from "@/lib/format";
 import { lastIssueChange } from "@/lib/audit";
 import { getIssue, parseIssueId } from "@/lib/issues";
 import { canEdit } from "@/lib/session";
@@ -94,7 +95,7 @@ function IssueDetail({
             {issue.lastRoute ? <span>{issue.lastRoute}</span> : null}
             {lastChange ? (
               <span>
-                {CHANGE_VERBS[lastChange.action] ?? "Changed"} by {lastChange.actor.name} · {formatTime(lastChange.at)}
+                {CHANGE_VERBS[lastChange.action] ?? "Changed"} by {lastChange.actor.name} · {<Time at={lastChange.at} />}
               </span>
             ) : null}
           </div>
@@ -117,8 +118,8 @@ function IssueDetail({
       <section className="grid" aria-label="Summary">
         <FactCard label="Events in range" value={formatCount(d.inRange)} />
         <FactCard label="Events all time" value={formatCount(issue.count)} />
-        <FactCard label="First seen" value={formatTime(issue.firstSeen)} />
-        <FactCard label="Last seen" value={formatTime(issue.lastSeen)} />
+        <FactCard label="First seen" value={<Time at={issue.firstSeen} />} />
+        <FactCard label="Last seen" value={<Time at={issue.lastSeen} />} />
         <FactCard label="Last release" value={issue.lastRelease ?? "—"} />
       </section>
 
@@ -176,7 +177,7 @@ function Occurrence({ e, open }: { e: OccurrenceData; open: boolean }) {
   return (
     <details className="occurrence" open={open}>
       <summary>
-        <span className="nowrap muted">{formatTime(e.ts)}</span> <span>{context.join(" · ")}</span>
+        <span className="nowrap muted">{<Time at={e.ts} />}</span> <span>{context.join(" · ")}</span>
       </summary>
       <div className="occurrence-body">
         <p>

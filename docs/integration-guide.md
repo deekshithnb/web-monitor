@@ -66,7 +66,7 @@ Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/se
 
 Any site can load the script with one tag. Two options:
 
-**Recommended: through your own server.** Add a server route at `/web-monitor/ingest` on your domain that forwards the request body to `<monitor URL>/ingest` with the header `X-Web-Monitor-Key: <ingest key>` (the logic of the kit's [`app/api/web-monitor/ingest/route.ts`](../kit/nextjs/app/api/web-monitor/ingest/route.ts) in your server's language). Then:
+**Recommended: through your own server.** Add a server route at `/web-monitor/ingest` on your domain that forwards the request body to `<monitor URL>/ingest` with the header `X-Web-Monitor-Key: <ingest key>` (the logic of the kit's [`app/api/web-monitor/ingest/route.ts`](../kit/nextjs/app/api/web-monitor/ingest/route.ts) in your server's language). To count visits by country, also send `X-Web-Monitor-Country` with the visitor's two-letter country code where your hosting platform provides one (for example `CloudFront-Viewer-Country`); only the code, never the IP address. Then:
 
 ```html
 <script

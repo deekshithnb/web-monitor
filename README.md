@@ -14,7 +14,9 @@ Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is comple
 - Slow files: images, stylesheets, scripts and fonts over 1 s or 500 KB (at most 5 per page view)
 - JavaScript errors, unhandled promise rejections and `console.error` calls, with stack trace, browser family and OS (not the full user agent)
 - Failed and slow fetch / XMLHttpRequest calls (query strings are never sent)
-- Page views, including client-side route changes
+- Page views, including client-side route changes; the first page view of a visit carries its referrer, the `utm_source`, `utm_medium` and `utm_campaign` tags, and whether the link had an ad click id (`gclid`, `msclkid` and similar; never the id itself)
+- Visitor country as a two-letter code, from the header the hosting platform adds to each request (Vercel, Cloudflare, CloudFront, Netlify); the site's ingest route passes it on, and IP addresses are never stored
+- Device type (mobile, tablet, desktop), browser and its major version, and OS with its major version where the browser reports it, sent once per batch; never the full user agent or screen size
 - Noise filtering (browser extensions, cross-origin `Script error.`, repeats, bots), sampling, ignore rules and a consent mode
 - Errors linked to the server trace that rendered the page, when the page has a `traceparent` meta tag
 - A `traceparent` header on the site's own `fetch`/XHR calls, so each failed request links to the server trace behind it ([integration guide](docs/integration-guide.md#34-request-traces))
@@ -199,9 +201,13 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 
 ## Endpoints
 
+Every dashboard page has a clock button in its header that sets the **time zone** and a **12- or 24-hour clock** for all times on the dashboard: tables, chart labels and tooltips, and "updated" stamps. Search by city, country, zone id or abbreviation ("india", "new york", "pst"). It starts on the browser's own time zone and clock, follows the browser while "Use my browser's time zone" is selected, and is saved per browser in a cookie, so each person keeps their own setting. Chart intervals and stored data stay in UTC, as do alert messages.
+
+Tables on Issues, Performance, Requests, Traces, Devices and Traffic have a **CSV** button that downloads the table as shown, with the page's filters and the chosen time zone. The file is built in the browser from the table, so no extra query runs. Cells that start like a spreadsheet formula are saved as text.
+
 | Path | Purpose | Login |
 | --- | --- | --- |
-| `/` | Overview dashboard, with **Live now**: visitors active in the last 2 minutes and the pages they are on, updated every 60 seconds | Yes |
+| `/` | Overview dashboard, with **Live now**: visitors active in the last 2 minutes, the pages they are on, their device types and countries, updated every 60 seconds | Yes |
 | `/metrics` | Dashboard panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page. An **errors over time** chart (browser and server stacked, deploy markers) follows every filter and the status tab | Yes |
 | `/issues/<id>` | One issue: occurrences over time, affected routes / browsers / releases, breadcrumbs (recent navigations and console errors) for each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
@@ -210,6 +216,8 @@ Vercel's Hobby plan is meant for non-commercial use. Check the plan terms before
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
 | `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace. A **log lines over time** chart, stacked by level (errors, warnings, info, debug), follows the filters, e.g. Level: Errors + Source: Server for server errors over time | Yes |
 | `/performance` | Page load time p75 (to the end of the load event, and DOMContentLoaded) site-wide and per route, with a "Slowest load first" sort; Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
+| `/traffic` | Where visits come from: Direct, Search, Social, Email, Paid and Other sites with their share and a chart over time, the top sources, campaigns (from `utm_*` tags) and landing pages, and countries with visits, page views, load time, LCP and errors. A visit is the first page view of a page load that did not come from the site itself. Live now on the Overview also lists visitors by country | Yes |
+| `/devices` | Mobile, tablet and desktop share of page views and visits (full page loads that start a visit), page views by device over time, load time and every vital's p75 per device, and browsers, browser versions, operating systems and OS versions with their load time, LCP and errors; a device filter narrows the browser and OS tables. **Live by device** at the top: visitors on the site now per device and the last 15 minutes of page views, load time, LCP, INP, CLS and errors, updated every 30 seconds | Yes |
 | `/performance/route?route=<path>` | One route: page load time and DOMContentLoaded p75, vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
 | `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
@@ -240,7 +248,7 @@ Two body formats are accepted:
 | `type` | Stored in | `data` fields |
 | --- | --- | --- |
 | `vital` | `events` | `name`, `value`, `rating`, `attribution` |
-| `pageview` | `events` | `referrer` |
+| `pageview` | `events` | `referrer`, `landing`, `utm` (`source`, `medium`, `campaign`), `paid` |
 | `longtask` | `events` | `duration`, `startTime` |
 | `network` | `events` | `target`, `status`, `duration`, `error` |
 | `error` | `errors` + `issues` | `name`, `message`, `stack`, `filename`, `line`, `kind`, `browser`, `os`, `breadcrumbs` |

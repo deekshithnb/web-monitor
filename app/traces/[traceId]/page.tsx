@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
-import { errorTitle, formatCount, formatMs, formatTime } from "@/lib/format";
+import { errorTitle, formatCount, formatMs } from "@/lib/format";
 import { getTrace, isTraceId, type TraceDetail, type WaterfallRow } from "@/lib/traces";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ function TraceView({ t }: { t: TraceDetail }) {
         <Fact label="Spans" value={formatCount(t.spans)} />
         <Fact label="Errors" value={formatCount(t.errors.length)} />
         <Fact label="Logs" value={formatCount(t.logs.length)} />
-        <Fact label="Started" value={t.start ? formatTime(t.start) : "—"} />
+        <Fact label="Started" value={t.start ? <Time at={t.start} /> : "—"} />
       </section>
 
       {t.rows.length ? (
@@ -83,7 +84,7 @@ function TraceView({ t }: { t: TraceDetail }) {
           <ul className="plain-list">
             {t.errors.map((e, i) => (
               <li key={i}>
-                <span className="muted nowrap">{formatTime(e.ts)}</span>{" "}
+                <span className="muted nowrap">{<Time at={e.ts} />}</span>{" "}
                 {e.issueId ? (
                   <Link href={`/issues/${e.issueId}`}>{errorTitle(e.name, e.message)}</Link>
                 ) : (
@@ -102,7 +103,7 @@ function TraceView({ t }: { t: TraceDetail }) {
           <ul className="plain-list">
             {t.logs.map((l, i) => (
               <li key={i}>
-                <span className="muted nowrap">{formatTime(l.ts)}</span>{" "}
+                <span className="muted nowrap">{<Time at={l.ts} />}</span>{" "}
                 <span className={`badge level-${l.level}`}>{l.level}</span> {l.message}
               </li>
             ))}
@@ -161,7 +162,7 @@ function SpanRow({ row }: { row: WaterfallRow }) {
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="card">
       <div className="stat-label">{label}</div>

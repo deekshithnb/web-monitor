@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilterBar } from "@/components/FilterBar";
+import { Time } from "@/components/TimeProvider";
 import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatBucket, formatCount, formatMs, formatPercent, formatTime } from "@/lib/format";
+import { formatBucket, formatCount, formatMs, formatPercent } from "@/lib/format";
 import { getCall, parseRequestParams, requestsHref, type CallDetail } from "@/lib/requests";
 
 export const dynamic = "force-dynamic";
@@ -104,7 +105,7 @@ function CallTable({ title, calls, empty }: { title: string; calls: CallDetail["
                 const reason = c.attrs?.["web_monitor.failure_reason"] ?? c.attrs?.reason;
                 return (
                   <tr key={`${c.spanId}-${i}`}>
-                    <td className="nowrap muted">{formatTime(c.ts)}</td>
+                    <td className="nowrap muted">{<Time at={c.ts} />}</td>
                     <td className="num">{formatMs(c.durationMs)}</td>
                     <td className="num">
                       <span className={`badge ${failed ? "poor" : "good"}`}>

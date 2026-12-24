@@ -11,7 +11,7 @@ import {
 // added before v2). Every setting is a data-* attribute on the script tag,
 // so the same tag works on a plain HTML site and through next/script.
 
-export const VERSION = "2.6.0";
+export const VERSION = "2.8.0";
 
 type EventType = "vital" | "longtask" | "error" | "network" | "pageview" | "resource" | "presence" | "pageload";
 
@@ -247,12 +247,19 @@ const stringify = (v: unknown): string => {
 const errorDetails = (v: unknown) =>
   v instanceof Error ? { name: v.name, stack: v.stack?.split("\n").slice(0, 15).join("\n") } : {};
 
-// Browser family + major version and OS only, never the full user agent.
+// Browser family + major version, OS (with its major version where the user
+// agent tells it) and device type only, never the full user agent.
 const detectBrowser = (ua: string) => {
   const rules: [RegExp, string][] = [
+    // In-app browsers first: their user agents also name Chrome or Safari.
+    [/Instagram (\d+)/, "Instagram"],
+    [/FBAV\/(\d+)/, "Facebook"],
     [/Edg(?:e|A|iOS)?\/(\d+)/, "Edge"],
-    [/OPR\/(\d+)/, "Opera"],
+    [/(?:OPR|OPT)\/(\d+)/, "Opera"],
     [/SamsungBrowser\/(\d+)/, "Samsung Internet"],
+    [/YaBrowser\/(\d+)/, "Yandex"],
+    [/UCBrowser\/(\d+)/, "UC Browser"],
+    [/DuckDuckGo\/(\d+)/, "DuckDuckGo"],
     [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"],
     [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"],
     [/Version\/(\d+).*Safari/, "Safari"],
@@ -264,19 +271,38 @@ const detectBrowser = (ua: string) => {
   return "Other";
 };
 
-const detectOs = (ua: string) => {
-  if (/iPhone|iPad|iPod/.test(ua)) return "iOS";
-  if (/Android/.test(ua)) return "Android";
-  if (/Windows/.test(ua)) return "Windows";
-  if (/CrOS/.test(ua)) return "ChromeOS";
-  if (/Mac OS X/.test(ua)) return "macOS";
-  if (/Linux/.test(ua)) return "Linux";
-  return "Other";
+// iPads ask for desktop sites and say they are a Mac; only the touch screen gives them away.
+const isDesktopIpad = (ua: string) => /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+
+// Windows 10 and 11 both report NT 10.0.
+const WINDOWS_VERSIONS: Record<string, string> = { "10.0": "10/11", "6.3": "8.1", "6.2": "8", "6.1": "7" };
+
+const detectOs = (ua: string): { os: string; osVersion?: string } => {
+  const version = (re: RegExp) => re.exec(ua)?.[1];
+  if (/iPad/.test(ua) || isDesktopIpad(ua)) return { os: "iPadOS", osVersion: version(/OS (\d+)_/) };
+  if (/iPhone|iPod/.test(ua)) return { os: "iOS", osVersion: version(/OS (\d+)_/) };
+  if (/HarmonyOS/.test(ua)) return { os: "HarmonyOS", osVersion: version(/HarmonyOS (\d+)/) };
+  if (/Android/.test(ua)) return { os: "Android", osVersion: version(/Android (\d+)/) };
+  if (/Windows/.test(ua)) return { os: "Windows", osVersion: WINDOWS_VERSIONS[version(/Windows NT ([\d.]+)/) ?? ""] };
+  if (/CrOS/.test(ua)) return { os: "ChromeOS" };
+  if (/Mac OS X/.test(ua)) return { os: "macOS" };
+  if (/Linux/.test(ua)) return { os: "Linux" };
+  return { os: "Other" };
 };
 
-const BROWSER_INFO = {
+const detectDevice = (ua: string) =>
+  /iPad|Tablet|Kindle|Silk|PlayBook/.test(ua) || isDesktopIpad(ua) || (/Android/.test(ua) && !/Mobile/.test(ua))
+    ? "tablet"
+    : /Mobi|iPhone|iPod|Android|Opera Mini|IEMobile/.test(ua)
+      ? "mobile"
+      : "desktop";
+
+// Sent once per batch rather than on every event; the monitor adds it to the
+// page views, page loads, vitals, errors and live pings in the batch.
+const CLIENT = {
   browser: detectBrowser(navigator.userAgent),
-  os: detectOs(navigator.userAgent),
+  ...detectOs(navigator.userAgent),
+  device: detectDevice(navigator.userAgent),
 };
 
 const pushBreadcrumb = (msg: string) => {
@@ -321,6 +347,26 @@ const queue: TelemetryEvent[] = [];
 // Held while consent is pending, so the page view and early vitals are not lost.
 const MAX_PENDING = 200;
 let consent: "granted" | "pending" | "denied" = config.consentRequired ? "pending" : "granted";
+// Ad click ids that mark a paid visit. Only their presence is sent, never
+// the id. Social sites' own click ids are left out: organic shares carry them too.
+const AD_CLICK_IDS = ["gclid", "gbraid", "wbraid", "dclid", "msclkid", "ttclid"];
+
+/** The first page view's source: the referrer, the utm_source/medium/campaign tags and whether an ad was clicked. */
+function landingData() {
+  const query = new URLSearchParams(location.search);
+  const utm: Record<string, string> = {};
+  for (const tag of ["source", "medium", "campaign"]) {
+    const value = query.get(`utm_${tag}`)?.trim();
+    if (value) utm[tag] = value.slice(0, 100);
+  }
+  return {
+    landing: true,
+    referrer: document.referrer || null,
+    ...(Object.keys(utm).length ? { utm } : {}),
+    ...(AD_CLICK_IDS.some((id) => query.has(id)) ? { paid: true } : {}),
+  };
+}
+
 // Stays false for bots and a second copy of the script.
 let active = false;
 
@@ -349,6 +395,7 @@ export function flush() {
   const payload = JSON.stringify({
     key: config.key,
     sdk: `web-monitor-js/${VERSION}`,
+    client: CLIENT,
     events: queue.splice(0, queue.length),
   });
   // text/plain is a CORS-safelisted type, so cross-origin beacons are sent
@@ -393,7 +440,6 @@ function recordError(error: unknown, data: Record<string, unknown>, fallbackMess
     ...data,
     message: message.slice(0, 2000),
     traceId: currentTraceId(),
-    ...BROWSER_INFO,
     breadcrumbs: [...breadcrumbs],
   });
 }
@@ -611,8 +657,10 @@ const init = () => {
     };
   }
 
-  // 6. Page views, including client-side route changes
+  // 6. Page views, including client-side route changes. The first one says
+  // where the visit came from; later ones are moves within the site.
   let lastUrl = "";
+  let landed = false;
   const trackPageview = () => {
     const current = location.pathname + location.search;
     if (current === lastUrl) return;
@@ -621,7 +669,8 @@ const init = () => {
     if (lastUrl) resourcesThisPage = 0;
     lastUrl = current;
     pushBreadcrumb(`navigate: ${location.pathname}`);
-    enqueue("pageview", { referrer: document.referrer || null, ...BROWSER_INFO });
+    enqueue("pageview", landed ? {} : landingData());
+    landed = true;
   };
 
   trackPageview();

@@ -60,7 +60,7 @@ describe("normalize: browser script items", () => {
     const b = normalize([browser("pageview", { browser: "Chrome 131", os: "Windows" })], {});
     expect(b.events).toHaveLength(1);
     expect(b.events[0]).toMatchObject({ type: "pageview", app: "shop", env: "production", release: "1.2.3", route: "/cart" });
-    expect(b.events[0].data).toMatchObject({ browser: "Chrome 131", os: "Windows" });
+    expect(b.events[0]).toMatchObject({ browser: "Chrome", browserVersion: "131", os: "Windows" });
   });
 
   it("keeps only known web vitals with a value", () => {
@@ -198,5 +198,85 @@ describe("normalize: kit format (kind)", () => {
     );
     expect(b.errors[0].message).toBe("boom");
     expect(b.logs[0].level).toBe("warn");
+  });
+});
+
+describe("device, browser and OS", () => {
+  const client = { browser: "Samsung Internet 25", os: "Android", osVersion: "14", device: "mobile" };
+
+  it("adds the batch's client to page views, page loads, vitals, errors and live pings", () => {
+    const batch = normalize(
+      [
+        browser("pageview", { referrer: null }),
+        browser("pageload", { load: 1800 }),
+        browser("vital", { name: "LCP", value: 2100 }),
+        browser("error", { message: "boom" }),
+        browser("presence", { id: "a".repeat(32) }),
+        browser("network", { target: "/api/cart", status: 200, duration: 80 }),
+      ],
+      { client },
+    );
+    const fields = { device: "mobile", browser: "Samsung Internet", browserVersion: "25", os: "Android", osVersion: "14" };
+    for (const type of ["pageview", "pageload", "vital"]) expect(batch.events.find((e) => e.type === type)).toMatchObject(fields);
+    // Kept off the busiest event types to save storage.
+    expect(batch.events.find((e) => e.type === "network")).not.toHaveProperty("device");
+    expect(batch.errors[0]).toMatchObject({ browser: "Samsung Internet 25", os: "Android", device: "mobile" });
+    expect(batch.presence[0]).toMatchObject({ device: "mobile", browser: "Samsung Internet", os: "Android" });
+  });
+
+  it("drops device types and OS versions it does not know", () => {
+    const [pv] = normalize([browser("pageview", {})], { client: { ...client, device: "fridge", osVersion: "<script>" } }).events;
+    expect(pv.device).toBeUndefined();
+    expect(pv.osVersion).toBeUndefined();
+    expect(pv.browser).toBe("Samsung Internet");
+  });
+
+  it("still reads browser and OS from page views of older scripts", () => {
+    const [pv] = normalize([browser("pageview", { browser: "Chrome 131", os: "Windows" })], {}).events;
+    expect(pv).toMatchObject({ browser: "Chrome", browserVersion: "131", os: "Windows" });
+    expect(pv.data).toBeUndefined();
+  });
+
+  it("gives server events no browser fields", () => {
+    const batch = normalize([browser("server-error", { message: "db down" })], { client });
+    expect(batch.errors[0].browser).toBeUndefined();
+    expect(batch.errors[0].device).toBeUndefined();
+  });
+});
+
+describe("landing page views and country", () => {
+  it("keeps where a visit came from on its first page view", () => {
+    const [pv] = normalize(
+      [browser("pageview", { landing: true, referrer: "https://www.google.com/search?q=secret", utm: { source: "google", medium: "cpc", campaign: "x".repeat(150), term: "dropped" }, paid: true })],
+      {},
+    ).events;
+    expect(pv.data).toEqual({ referrer: "https://www.google.com/search", landing: true, utm: { source: "google", medium: "cpc", campaign: "x".repeat(100) }, paid: true });
+  });
+
+  it("stores no campaign details on page views that did not start a visit", () => {
+    const [later, bare] = normalize([browser("pageview", { utm: { source: "google" }, paid: true }), browser("pageview", { landing: true, utm: "nope" })], {}).events;
+    expect(later.data).toBeUndefined();
+    expect(bare.data).toEqual({ landing: true });
+  });
+
+  it("adds the request's country to browser page views, page loads, vitals, errors and live pings", () => {
+    const batch = normalize(
+      [
+        browser("pageview", {}),
+        browser("pageload", { load: 1800 }),
+        browser("vital", { name: "LCP", value: 2100 }),
+        browser("error", { message: "boom" }),
+        browser("presence", { id: "a".repeat(32) }),
+        browser("network", { target: "/api/cart", status: 200, duration: 80 }),
+        browser("server-error", { message: "db down" }),
+      ],
+      { country: "IN" },
+    );
+    for (const type of ["pageview", "pageload", "vital"]) expect(batch.events.find((e) => e.type === type)?.country).toBe("IN");
+    expect(batch.events.find((e) => e.type === "network")).not.toHaveProperty("country");
+    expect(batch.errors.find((e) => e.source === "browser")?.country).toBe("IN");
+    expect(batch.errors.find((e) => e.source === "server")?.country).toBeUndefined();
+    expect(batch.presence[0].country).toBe("IN");
+    expect(normalize([browser("pageview", {})], { country: "Narnia" }).events[0].country).toBeUndefined();
   });
 });

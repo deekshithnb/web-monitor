@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { CsvButton } from "@/components/CsvButton";
 import { FilterBar } from "@/components/FilterBar";
+import { Time } from "@/components/TimeProvider";
 import { BarChart, Header, Stat, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatBucket, formatCount, formatMs, formatPercent, formatTime } from "@/lib/format";
+import { formatBucket, formatCount, formatMs, formatPercent } from "@/lib/format";
 import { callHref, listCalls, parseRequestParams, SORT_OPTIONS, type CallList, type RequestParams } from "@/lib/requests";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +81,7 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
         <section className="card">
           <h2>
             Calls <span className="muted">{formatCount(data.names)}</span>
+            <CsvButton name="requests" />
           </h2>
           <div className="table-wrap">
             <table>
@@ -107,7 +110,7 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
                     </td>
                     <td className="num hide-narrow">{formatMs(c.p75)}</td>
                     <td className="num">{formatMs(c.p95)}</td>
-                    <td className="nowrap muted hide-narrow">{c.lastSeen ? formatTime(c.lastSeen) : "—"}</td>
+                    <td className="nowrap muted hide-narrow">{c.lastSeen ? <Time at={c.lastSeen} /> : "—"}</td>
                   </tr>
                 ))}
               </tbody>

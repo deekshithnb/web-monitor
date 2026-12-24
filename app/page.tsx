@@ -2,11 +2,12 @@ import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
 import { LiveNow } from "@/components/LiveNow";
+import { Time } from "@/components/TimeProvider";
 import { Header, Stat, StorageError, Table } from "@/components/ui";
 import { storageLimitBytes } from "@/lib/config";
 import { NO_FILTER_OPTIONS } from "@/lib/db";
 import { filterParams, parseFilters } from "@/lib/filters";
-import { errorTitle, formatBytes, formatCount, formatMs, formatTime, formatVital } from "@/lib/format";
+import { errorTitle, formatBytes, formatCount, formatMs, formatVital } from "@/lib/format";
 import { healthScore, suggestions, VITAL_NAMES } from "@/lib/insights";
 import { getLiveNow, type LiveNow as LiveData } from "@/lib/live";
 import { getOverview, type Overview } from "@/lib/overview";
@@ -180,7 +181,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
               <tbody>
                 {o.recentErrors.map((e, i) => (
                   <tr key={i}>
-                    <td className="nowrap muted">{formatTime(e.ts)}</td>
+                    <td className="nowrap muted">{<Time at={e.ts} />}</td>
                     <td>{e.source}</td>
                     <td className="truncate" title={e.route}>{e.route ?? "—"}</td>
                     <td>
@@ -211,7 +212,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
             head={["Time", "Call", "Status", "Duration"]}
             numeric={[2, 3]}
             rows={o.recentFailedSpans.map((s) => [
-              <span key="t" className="nowrap muted">{formatTime(s.ts)}</span>,
+              <span key="t" className="nowrap muted">{<Time at={s.ts} />}</span>,
               <span key="n" title={String(s.attrs?.message ?? "")}>{s.name}</span>,
               s.httpStatus ?? String(s.attrs?.reason ?? "failed"),
               formatMs(s.durationMs),
@@ -225,7 +226,7 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
             head={["Time", "Target", "Status", "Duration"]}
             numeric={[2, 3]}
             rows={o.recentFailedNetwork.map((n) => [
-              <span key="t" className="nowrap muted">{formatTime(n.ts)}</span>,
+              <span key="t" className="nowrap muted">{<Time at={n.ts} />}</span>,
               <span key="n" className="truncate" title={n.name}>{n.name ?? "—"}</span>,
               n.status ?? String(n.data?.error ?? "failed"),
               formatMs(n.durationMs ?? null),

@@ -18,7 +18,22 @@ type Base = {
 
 export type EventType = "vital" | "pageview" | "longtask" | "network" | "resource" | "pageload";
 
-export type EventDoc = Base & {
+/** The visitor's device, browser, OS and country, on browser page views, page loads and vitals. */
+export type ClientFields = {
+  device?: Device;
+  /** Browser family, e.g. "Chrome"; its major version is `browserVersion`. */
+  browser?: string;
+  browserVersion?: string;
+  os?: string;
+  osVersion?: string;
+  /** Two-letter country code (ISO 3166-1), from the hosting platform's request header. */
+  country?: string;
+};
+
+export const DEVICES = ["mobile", "tablet", "desktop"] as const;
+export type Device = (typeof DEVICES)[number];
+
+export type EventDoc = Base & ClientFields & {
   type: EventType;
   /** Vital name (LCP, CLS, …), network target, slow file path, or the clicked element ("button#checkout"). */
   name?: string;
@@ -40,6 +55,8 @@ export type ErrorDoc = Base & {
   /** Browser family and major version, e.g. "Chrome 131". */
   browser?: string;
   os?: string;
+  device?: Device;
+  country?: string;
   data?: Record<string, unknown>;
 };
 
