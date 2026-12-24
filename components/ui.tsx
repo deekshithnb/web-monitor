@@ -1,11 +1,15 @@
 import Link from "next/link";
+import type { TimePrefs } from "@/lib/time";
+import { getTimePrefs } from "@/lib/time-server";
 import { NAV, type NavHref } from "./nav";
+import { TimeSettings } from "./TimeSettings";
 
 /** The page title; navigation lives in the sidebar (components/Sidebar.tsx). */
 export function Header({ current, title }: { current: NavHref; title?: string }) {
   return (
     <header className="topbar">
       <h1>{title ?? NAV.find((item) => item.href === current)?.label}</h1>
+      <TimeSettings />
     </header>
   );
 }
@@ -77,8 +81,8 @@ export function Table({
   );
 }
 
-/** Bar chart of counts over time, drawn as SVG on the server. */
-export function BarChart({
+/** Bar chart of counts over time, drawn as SVG on the server in the viewer's time zone. */
+export async function BarChart({
   buckets,
   label,
   formatBucket,
@@ -86,10 +90,12 @@ export function BarChart({
 }: {
   buckets: { start: Date; count: number }[];
   label: string;
-  formatBucket: (d: Date) => string;
+  formatBucket: (d: Date, prefs: TimePrefs) => string;
   /** For charts of durations or other values rather than counts. */
   formatValue?: (n: number) => string;
 }) {
+  const { prefs } = await getTimePrefs();
+  const bucketLabel = (d: Date) => formatBucket(d, prefs);
   const max = Math.max(1, ...buckets.map((b) => b.count));
   const width = 100 / Math.max(1, buckets.length);
   const total = buckets.reduce((sum, b) => sum + b.count, 0);
@@ -100,21 +106,21 @@ export function BarChart({
           const h = (b.count / max) * 38;
           return (
             <rect key={i} x={i * width + width * 0.1} y={40 - h} width={width * 0.8} height={h} className="bar">
-              <title>{`${formatBucket(b.start)}: ${formatValue(b.count)}`}</title>
+              <title>{`${bucketLabel(b.start)}: ${formatValue(b.count)}`}</title>
             </rect>
           );
         })}
       </svg>
       <figcaption className="chart-axis">
-        <span>{buckets[0] ? formatBucket(buckets[0].start) : ""}</span>
+        <span>{buckets[0] ? bucketLabel(buckets[0].start) : ""}</span>
         <span>max {formatValue(max)}</span>
-        <span>{buckets.at(-1) ? formatBucket(buckets.at(-1)!.start) : ""}</span>
+        <span>{buckets.at(-1) ? bucketLabel(buckets.at(-1)!.start) : ""}</span>
       </figcaption>
     </figure>
   );
 }
 
-export function FactCard({ label, value }: { label: string; value: string }) {
+export function FactCard({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="card">
       <div className="stat-label">{label}</div>

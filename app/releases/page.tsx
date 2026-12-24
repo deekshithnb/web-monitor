@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { liveAt } from "@/lib/deploys";
 import { firstParam } from "@/lib/filters";
 import { Delta } from "@/components/ReleaseDelta";
-import { formatCount, formatTime } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import { releaseHealth, releaseHref, VERDICTS, type ReleaseRow } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +92,7 @@ function ReleaseTable({ rows }: { rows: ReleaseRow[] }) {
                     <div className="muted issue-meta">
                       <span>{deploy.app}</span>
                       <span>{deploy.env}</span>
-                      {at ? <span>live {formatTime(at)}</span> : null}
+                      {at ? <span>live {<Time at={at} />}</span> : null}
                       {deploy.commit ? <span>{deploy.commit.slice(0, 8)}</span> : null}
                       {deploy.deployedBy ? <span>by {deploy.deployedBy}</span> : null}
                       {previous ? <span>after {previous.release}</span> : <span>first release seen</span>}

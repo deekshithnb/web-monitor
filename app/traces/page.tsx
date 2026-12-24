@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { CsvButton } from "@/components/CsvButton";
 import { FilterBar } from "@/components/FilterBar";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatCount, formatMs, formatTime } from "@/lib/format";
+import { formatCount, formatMs } from "@/lib/format";
 import {
   listTraces,
   MIN_DURATIONS,
@@ -100,6 +102,7 @@ function TraceTable({ data, p }: { data: TraceList; p: TraceListParams }) {
     <section className="card">
       <h2>
         Requests <span className="muted">{formatCount(data.total)}</span>
+        <CsvButton name="traces" />
       </h2>
       {data.requests.length ? (
         <div className="table-wrap">
@@ -138,7 +141,7 @@ function TraceTable({ data, p }: { data: TraceList; p: TraceListParams }) {
                     </td>
                     <td className="num hide-narrow">{formatCount(r.spans)}</td>
                     <td className="num">{r.errors ? <span className="badge poor">{r.errors}</span> : "0"}</td>
-                    <td className="nowrap muted hide-narrow">{formatTime(r.ts)}</td>
+                    <td className="nowrap muted hide-narrow">{<Time at={r.ts} />}</td>
                   </tr>
                 );
               })}

@@ -10,6 +10,7 @@ const deploys = await import("@/app/api/deploys/route");
 const sourcemaps = await import("@/app/api/sourcemaps/route");
 const check = await import("@/app/api/alerts/check/route");
 const live = await import("@/app/api/live/route");
+const liveDevices = await import("@/app/api/live/devices/route");
 
 beforeEach(async () => {
   await db.clear();
@@ -84,6 +85,16 @@ describe("GET /api/live", () => {
   it("returns the live count as JSON without caching", async () => {
     const res = await live.GET(new Request("http://m.test/api/live?env=production"));
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toMatchObject({ total: 0, pages: [], apps: [] });
+    expect(await res.json()).toMatchObject({ total: 0, pages: [], apps: [], devices: { mobile: 0, tablet: 0, desktop: 0, unknown: 0 }, countries: [] });
+  });
+});
+
+describe("GET /api/live/devices", () => {
+  it("returns live figures per device as JSON without caching", async () => {
+    const res = await liveDevices.GET(new Request("http://m.test/api/live/devices?env=production"));
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.json();
+    expect(body).toMatchObject({ windowMinutes: 15, browsers: [] });
+    expect(body.devices.map((d: { device: string }) => d.device)).toEqual(["mobile", "tablet", "desktop"]);
   });
 });

@@ -2,9 +2,10 @@ import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
 import { TimeSeries, type Tone } from "@/components/charts/TimeSeries";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatCount, formatTime } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import {
   LEVEL_OPTIONS,
   listLogs,
@@ -114,7 +115,7 @@ function LogSection({ data, p }: { data: LogList; p: LogListParams }) {
           {data.logs.map(({ attrs: { stack, ...attrs } = {}, ...l }) => (
             <details key={l.id} className="occurrence log-row" role="listitem">
               <summary>
-                <span className="muted nowrap">{formatTime(l.ts)}</span>
+                <span className="muted nowrap">{<Time at={l.ts} />}</span>
                 <span className={`badge level-${l.level}`}>{l.level}</span>
                 <span className="log-message">{l.message}</span>
               </summary>

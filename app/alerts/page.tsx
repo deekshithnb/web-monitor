@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Notice } from "@/components/Notice";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { describeRule } from "@/lib/alerts/rules";
 import { CHANNEL_TYPES, channelTarget, getAlertsOverview, type AlertsOverview } from "@/lib/alerts/store";
 import { listFilterOptions } from "@/lib/db";
 import { firstParam } from "@/lib/filters";
-import { formatTime } from "@/lib/format";
 import { canEdit } from "@/lib/session";
 import {
   addRecommendedRulesAction,
@@ -91,7 +91,7 @@ function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; 
                         <span className="muted">History only</span>
                       )}
                     </td>
-                    <td className="nowrap muted hide-narrow">{r.lastFiredAt ? formatTime(r.lastFiredAt) : "Never"}</td>
+                    <td className="nowrap muted hide-narrow">{r.lastFiredAt ? <Time at={r.lastFiredAt} /> : "Never"}</td>
                     <td>
                       {editable ? (
                         <form action={toggleRuleAction}>
@@ -183,7 +183,7 @@ function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; 
                       {c.lastDelivery ? (
                         <span title={c.lastDelivery.error}>
                           <span className={`badge ${c.lastDelivery.ok ? "good" : "poor"}`}>{c.lastDelivery.ok ? "sent" : "failed"}</span>{" "}
-                          <span className="muted nowrap">{formatTime(c.lastDelivery.at)}</span>
+                          <span className="muted nowrap">{<Time at={c.lastDelivery.at} />}</span>
                         </span>
                       ) : (
                         <span className="muted">Never</span>
@@ -236,7 +236,13 @@ function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; 
           ) : null}
         </div>
         <p className="muted">
-          {d.lastRunAt ? `Last check ${formatTime(d.lastRunAt)}. ` : "No check has run yet. "}
+          {d.lastRunAt ? (
+            <>
+              Last check <Time at={d.lastRunAt} />.{" "}
+            </>
+          ) : (
+            "No check has run yet. "
+          )}
           Checks run after errors arrive and about every minute (see the alerts guide for serverless hosting).
         </p>
         {d.events.length ? (
@@ -252,7 +258,7 @@ function AlertsView({ d, envs, editable }: { d: AlertsOverview; envs: string[]; 
               <tbody>
                 {d.events.map((e) => (
                   <tr key={e._id.toHexString()}>
-                    <td className="nowrap muted hide-narrow">{formatTime(e.firedAt)}</td>
+                    <td className="nowrap muted hide-narrow">{<Time at={e.firedAt} />}</td>
                     <td>
                       {e.path ? (
                         <Link href={e.path} className="issue-title">

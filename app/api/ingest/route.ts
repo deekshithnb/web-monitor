@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { maybeRunAlertChecks } from "@/lib/alerts/run";
+import { requestCountry } from "@/lib/geo";
 import { normalize, readBody, writeBatch } from "@/lib/ingest";
 import { safeEqual } from "@/lib/secrets";
 
@@ -45,7 +46,8 @@ export async function POST(req: Request) {
     return reply(401);
   }
 
-  const batch = normalize(items, defaults);
+  // The visitor's country comes from request headers only, never the body.
+  const batch = normalize(items, { ...defaults, country: requestCountry(req.headers) });
   try {
     await writeBatch(batch);
   } catch (err) {

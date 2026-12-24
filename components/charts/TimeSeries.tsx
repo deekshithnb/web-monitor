@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { formatChartTime, zoneName } from "@/lib/time";
+import { useTimePrefs } from "../TimeProvider";
 import { formatValue, type Unit } from "./units";
 
 // A time series panel body: lines, areas or bars over the
@@ -27,13 +29,6 @@ function niceMax(max: number, unit: Unit) {
   return Math.ceil(max / step) * step;
 }
 
-const pad2 = (n: number) => String(n).padStart(2, "0");
-/** UTC, like the rest of the dashboard: "14:05", or "12-15 14:00" over several days. */
-function timeLabel(t: number, long: boolean) {
-  const d = new Date(t);
-  const hm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
-  return long ? `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${hm}` : hm;
-}
 
 export function TimeSeries({
   times,
@@ -61,6 +56,10 @@ export function TimeSeries({
   height?: number;
   label: string;
 }) {
+  const { prefs } = useTimePrefs();
+  // "14:05" or "2:05 PM", with the day ("12-15 14:00") over several days, in the viewer's time zone.
+  const timeLabel = (t: number, long: boolean) => formatChartTime(t, prefs, long ? "long" : "short");
+  const zone = zoneName(prefs.zone, new Date(times[0] ?? Date.now()));
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -164,7 +163,7 @@ export function TimeSeries({
           <table>
             <thead>
               <tr>
-                <th>Time (UTC)</th>
+                <th>Time ({zone})</th>
                 {series.map((s) => (
                   <th key={s.name} className="num">
                     {s.name}
@@ -282,7 +281,7 @@ export function TimeSeries({
               <g key={`${m.t}-${i}`} className="ts-marker">
                 <line x1={xAt(m.t)} x2={xAt(m.t)} y1={PAD.top} y2={y(0)} />
                 <path d={`M${xAt(m.t) - 4},${PAD.top - 2}h8l-4,6z`} />
-                <title>{`Deploy ${m.label} · ${timeLabel(m.t, true)} UTC`}</title>
+                <title>{`Deploy ${m.label} · ${timeLabel(m.t, true)} ${zone}`}</title>
               </g>
             ))}
 
@@ -311,7 +310,7 @@ export function TimeSeries({
           {hover !== null && hasData ? (
             <div className="ts-tip" style={{ left: tipLeft, top: PAD.top }} role="status">
               <div className="ts-tip-time">
-                {timeLabel(times[hover], true)}–{timeLabel(times[hover] + stepMs, false)} UTC
+                {timeLabel(times[hover], true)}–{timeLabel(times[hover] + stepMs, false)} {zone}
               </div>
               {markersIn(hover).map((m) => (
                 <div key={m.t} className="ts-tip-row ts-tip-marker">

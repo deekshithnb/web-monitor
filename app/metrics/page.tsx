@@ -3,10 +3,11 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { BarGauge, Panel, StatPanel, VitalGauge } from "@/components/charts/panels";
 import { TimeSeries, type Tone } from "@/components/charts/TimeSeries";
 import { FilterBar } from "@/components/FilterBar";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { filterParams, firstParam, parseFilters, type Filters } from "@/lib/filters";
-import { formatBytes, formatCount, formatTime } from "@/lib/format";
+import { formatBytes, formatCount } from "@/lib/format";
 import { THRESHOLDS, VITAL_NAMES, type VitalName } from "@/lib/insights";
 import { getMetrics, type Metrics, type Series } from "@/lib/metrics";
 import { releaseHref } from "@/lib/releases";
@@ -232,9 +233,8 @@ function Dashboard({ d, filters, vital }: { d: Metrics; filters: Filters; vital:
                   {x.release}
                 </Link>
                 <span className="muted">
-                  {[x.app, x.env, formatTime(new Date(x.t)), x.commit?.slice(0, 8), x.deployedBy ? `by ${x.deployedBy}` : undefined]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {[x.app, x.env].join(" · ")} · <Time at={x.t} />
+                  {[x.commit?.slice(0, 8), x.deployedBy ? `by ${x.deployedBy}` : undefined].filter(Boolean).map((part) => ` · ${part}`)}
                 </span>
               </li>
             ))}

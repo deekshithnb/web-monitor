@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { ACTIVITY_PAGE_SIZE, listAudit } from "@/lib/audit";
 import { AUDIT_DAYS } from "@/lib/db";
 import { firstParam } from "@/lib/filters";
-import { formatTime } from "@/lib/format";
 import type { AuditDoc } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -128,7 +128,7 @@ function ActivityRow({ row }: { row: AuditDoc & { _id: unknown } }) {
           : undefined;
   return (
     <tr>
-      <td className="nowrap muted hide-narrow">{formatTime(row.at)}</td>
+      <td className="nowrap muted hide-narrow">{<Time at={row.at} />}</td>
       <td className="nowrap">
         {row.actor.name} <span className={`badge ${row.actor.role === "admin" ? "warn" : "no-data"}`}>{row.actor.role}</span>
       </td>
@@ -144,7 +144,7 @@ function ActivityRow({ row }: { row: AuditDoc & { _id: unknown } }) {
           )
         ) : null}
         {row.detail ? <div className="muted issue-meta activity-detail">{row.detail}</div> : null}
-        <div className="muted issue-meta show-narrow">{formatTime(row.at)}</div>
+        <div className="muted issue-meta show-narrow">{<Time at={row.at} />}</div>
       </td>
     </tr>
   );

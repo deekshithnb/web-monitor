@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Delta } from "@/components/ReleaseDelta";
+import { Time } from "@/components/TimeProvider";
 import { FactCard, Header, StorageError, Table } from "@/components/ui";
 import { liveAt } from "@/lib/deploys";
 import { firstParam } from "@/lib/filters";
-import { formatCount, formatTime } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import { percent, releaseDetail, releaseHref, VERDICTS } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
@@ -80,8 +81,8 @@ function ReleaseView({ d }: { d: Detail }) {
       </section>
 
       <section className="grid" aria-label="Deploy">
-        <FactCard label="Live (first data)" value={deploy.firstSeenAt ? formatTime(deploy.firstSeenAt) : "No data yet"} />
-        <FactCard label="Reported by pipeline" value={deploy.reportedAt ? formatTime(deploy.reportedAt) : "Not reported"} />
+        <FactCard label="Live (first data)" value={deploy.firstSeenAt ? <Time at={deploy.firstSeenAt} /> : "No data yet"} />
+        <FactCard label="Reported by pipeline" value={deploy.reportedAt ? <Time at={deploy.reportedAt} /> : "Not reported"} />
         <FactCard label="Previous release" value={previous ? previous.release : "None (first seen)"} />
         <FactCard label="Page views" value={formatCount(stats.pageViews)} />
       </section>
@@ -161,7 +162,7 @@ function ReleaseView({ d }: { d: Detail }) {
 
       <p>
         <Link href={issuesHref}>All issues in {deploy.release}</Link>
-        {at ? <span className="muted"> · went live {formatTime(at)}</span> : null}
+        {at ? <span className="muted"> · went live {<Time at={at} />}</span> : null}
       </p>
     </>
   );

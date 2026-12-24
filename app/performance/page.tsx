@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CsvButton } from "@/components/CsvButton";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, FactCard, Header, StorageError } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint, VitalValue } from "@/components/vitals";
@@ -76,6 +77,7 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
       <section className="card">
         <h2>
           Routes <span className="muted">{formatCount(data.totalRoutes)}</span>
+          <CsvButton name="performance-routes" />
         </h2>
         {data.routes.length ? (
           <div className="table-wrap">

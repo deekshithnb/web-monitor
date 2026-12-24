@@ -901,7 +901,9 @@ button.link-button {
 }
 
 .dash,
-.dash-chart {
+.dash-chart,
+.devices,
+.traffic {
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
@@ -936,7 +938,9 @@ button.link-button {
 
 @media (prefers-color-scheme: dark) {
   .dash,
-  .dash-chart {
+  .dash-chart,
+  .devices,
+  .traffic {
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -1778,4 +1782,203 @@ a.panel-stat:hover {
   font-size: 13px;
   font-weight: 600;
   margin: 12px 0 6px;
+}
+
+/* Devices and Traffic pages (chart colors come from the Metrics palette above) */
+
+.share-fill {
+  background: var(--c);
+}
+
+.live-browsers {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+/* "CSV" download in a card heading */
+
+.csv-button {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Keeps the floated button inside its heading when the heading wraps. */
+h2:has(> .csv-button) {
+  display: flow-root;
+}
+
+.csv-button:hover {
+  color: var(--text);
+}
+
+.csv-button svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tabs .csv-button {
+  float: none;
+  margin-left: auto;
+  align-self: center;
+}
+
+/* Time zone and clock (page header) */
+
+.time-settings {
+  position: relative;
+  margin-left: auto;
+}
+
+.time-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-size: 13px;
+  padding: 5px 10px;
+}
+
+.time-button svg,
+.time-check-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.time-button .time-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.time-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: min(360px, calc(100vw - 32px));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+
+.time-clock {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: var(--code-bg);
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.time-clock button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.time-clock button[aria-checked="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  font-weight: 600;
+}
+
+.time-search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.time-browser {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+.time-browser:hover {
+  background: var(--code-bg);
+}
+
+.time-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.time-list li[role="option"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.time-list li.active {
+  background: var(--code-bg);
+}
+
+.time-list li[aria-selected="true"],
+.time-browser.selected {
+  color: var(--accent);
+}
+
+.time-zone-name,
+.time-zone-now {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.time-zone-name .muted,
+.time-zone-now .muted {
+  font-size: 12px;
+}
+
+.time-zone-now {
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.time-note {
+  margin: 8px 0 0;
+  font-size: 12px;
 }

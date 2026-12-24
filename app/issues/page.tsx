@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { TimeSeries } from "@/components/charts/TimeSeries";
+import { CsvButton } from "@/components/CsvButton";
 import { FilterBar } from "@/components/FilterBar";
+import { Time } from "@/components/TimeProvider";
 import { Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
-import { formatCount, formatTime } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import {
   ISSUE_STATUSES,
   listIssues,
@@ -101,6 +103,7 @@ function IssueTable({ data, p }: { data: IssueList; p: IssueListParams }) {
             {status[0].toUpperCase() + status.slice(1)} <span className="muted">{formatCount(n)}</span>
           </Link>
         ))}
+        {data.issues.length ? <CsvButton name={`issues-${p.status}`} /> : null}
       </nav>
 
       <div className="dash-chart">
@@ -150,8 +153,8 @@ function IssueTable({ data, p }: { data: IssueList; p: IssueListParams }) {
                   </td>
                   <td className="num">{formatCount(i.inRange)}</td>
                   <td className="num hide-narrow">{formatCount(i.count)}</td>
-                  <td className="nowrap muted">{formatTime(i.lastSeen)}</td>
-                  <td className="nowrap muted hide-narrow">{formatTime(i.firstSeen)}</td>
+                  <td className="nowrap muted">{<Time at={i.lastSeen} />}</td>
+                  <td className="nowrap muted hide-narrow">{<Time at={i.firstSeen} />}</td>
                 </tr>
               ))}
             </tbody>

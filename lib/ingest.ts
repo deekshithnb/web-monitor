@@ -2,9 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { scrubText, scrubValue, stripQuery, stripUrlQueries } from "./scrub";
 import { getStore } from "./db";
 import { recordReleasesSeen } from "./deploys";
+import { countryCode } from "./geo";
 import { recordPresence } from "./live";
 import { errorTitle } from "./format";
-import type { ErrorDoc, EventDoc, LogDoc, LogLevel, Source, SpanDoc } from "./types";
+import { DEVICES, type ClientFields, type Device, type ErrorDoc, type EventDoc, type LogDoc, type LogLevel, type Source, type SpanDoc } from "./types";
 
 // Turns ingest request bodies into stored documents. Two item formats are
 // accepted (docs/lean-v1/README.md §6):
@@ -26,11 +27,12 @@ const PRESENCE_ID = /^[0-9a-zA-Z_-]{8,64}$/;
 type Obj = Record<string, unknown>;
 
 /** A browser visitor seen in this batch, for the live visitor count (not stored as telemetry). */
-export type Presence = { app: string; env: string; id: string; route?: string };
+export type Presence = { app: string; env: string; id: string; route?: string } & Pick<ClientFields, "device" | "browser" | "os" | "country">;
 
 export type Batch = { events: EventDoc[]; errors: ErrorDoc[]; spans: SpanDoc[]; logs: LogDoc[]; presence: Presence[] };
 
-type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown };
+/** `country` is set by the ingest route from request headers, never taken from the body. */
+type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown; client?: unknown; country?: unknown };
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 200) => (v === undefined || v === null || v === "" ? undefined : scrubText(v, max));
@@ -48,6 +50,44 @@ const NAVIGATION_TYPES = new Set(["navigate", "reload", "back_forward", "prerend
 const RESOURCE_KINDS = new Set(["image", "css", "script", "font", "media", "other"]);
 
 const route = (v: unknown) => (v ? scrubText(stripQuery(v), 500) : undefined);
+
+const DEVICE_SET = new Set<string>(DEVICES);
+const BROWSER_WITH_VERSION = /^(.+?) (\d{1,4})$/;
+const OS_VERSION = /^\d{1,3}(?:[./]\d{1,3})?$/;
+
+/**
+ * The visitor's device, browser and OS. The script sends them once per batch
+ * (`client`); older scripts put browser and OS on page views and errors, which
+ * win when present. "Chrome 131" is stored as browser "Chrome", version "131".
+ */
+export function readClient(client: unknown, data: Obj = {}): ClientFields {
+  const c = isObj(client) ? client : {};
+  const browserText = str(data.browser ?? c.browser, 50);
+  const split = browserText ? BROWSER_WITH_VERSION.exec(browserText) : null;
+  return {
+    device: typeof c.device === "string" && DEVICE_SET.has(c.device) ? (c.device as Device) : undefined,
+    browser: split ? split[1] : browserText,
+    browserVersion: split?.[2],
+    os: str(data.os ?? c.os, 30),
+    osVersion: typeof c.osVersion === "string" && OS_VERSION.test(c.osVersion) ? c.osVersion : undefined,
+  };
+}
+
+/**
+ * Where a visit came from, on its first page view (script 2.8+): the
+ * campaign's utm_source, utm_medium and utm_campaign tags, and whether the
+ * link carried an ad click id (the id itself is not sent).
+ */
+function landing(data: Obj) {
+  if (data.landing !== true) return {};
+  const u = isObj(data.utm) ? data.utm : {};
+  const utm = { source: str(u.source, 100), medium: str(u.medium, 100), campaign: str(u.campaign, 100) };
+  return {
+    landing: true,
+    utm: utm.source || utm.medium || utm.campaign ? utm : undefined,
+    paid: data.paid === true ? true : undefined,
+  };
+}
 
 function toDate(v: unknown) {
   const ms = num(v);
@@ -90,12 +130,15 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
   const data = isObj(raw.data) ? raw.data : {};
   const source: Source = typeof raw.type === "string" && raw.type.startsWith("server-") ? "server" : "browser";
   const ctx = { ...base(raw, defaults, source), route: route(raw.url) };
+  const client: ClientFields = source === "browser" ? { ...readClient(defaults.client, data), country: countryCode(defaults.country) } : {};
 
   // The script sends a "presence" ping when a page opens and every minute
   // while its tab is visible; each open page counts as a live visitor.
   // Session ids and clicks from older script versions are not stored.
   const presenceId = raw.type === "presence" ? id(data.id, PRESENCE_ID) : undefined;
-  if (source === "browser" && presenceId) batch.presence.push({ app: ctx.app, env: ctx.env, id: presenceId, route: ctx.route });
+  if (source === "browser" && presenceId) {
+    batch.presence.push({ app: ctx.app, env: ctx.env, id: presenceId, route: ctx.route, device: client.device, browser: client.browser, os: client.os, country: client.country });
+  }
 
   switch (raw.type) {
     case "presence":
@@ -104,15 +147,11 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
       const name = typeof data.name === "string" && VITALS.has(data.name) ? data.name : undefined;
       const value = num(data.value);
       if (!name || value === undefined) return;
-      batch.events.push({ ...ctx, type: "vital", name, value, rating: str(data.rating, 30), data: obj({ attribution: data.attribution }) });
+      batch.events.push({ ...ctx, ...client, type: "vital", name, value, rating: str(data.rating, 30), data: obj({ attribution: data.attribution }) });
       return;
     }
     case "pageview":
-      batch.events.push({
-        ...ctx,
-        type: "pageview",
-        data: obj({ referrer: data.referrer, browser: str(data.browser, 50), os: str(data.os, 50) }),
-      });
+      batch.events.push({ ...ctx, ...client, type: "pageview", data: obj({ referrer: data.referrer, ...landing(data) }) });
       return;
     case "pageload": {
       // A full page load: durationMs is the end of the load event, in ms
@@ -124,6 +163,7 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
       const navigationType = str(data.navigationType, 20);
       batch.events.push({
         ...ctx,
+        ...client,
         type: "pageload",
         durationMs: Math.round(load),
         data: obj({
@@ -176,8 +216,11 @@ function addPrototypeItem(batch: Batch, raw: Obj, defaults: Defaults) {
         message: str(message, 2000) ?? "(no message)",
         stack: cleanStack(stack),
         kind: str(kind, 50) ?? (source === "browser" ? "error" : undefined),
-        browser: str(browser, 50),
-        os: str(os, 50),
+        // Errors keep "Chrome 131" in one field, as the issue page shows it.
+        browser: source === "browser" ? str(browser ?? (isObj(defaults.client) ? defaults.client.browser : undefined), 50) : undefined,
+        os: client.os,
+        device: client.device,
+        country: client.country,
         route: route(data.routePath) ?? ctx.route,
         // Set by senders that trace requests, so the issue can open its trace.
         traceId: id(data.traceId, TRACE_ID),

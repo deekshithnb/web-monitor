@@ -80,6 +80,35 @@ describe("kit script route", () => {
   });
 });
 
+describe("kit ingest route", () => {
+  const forward = async (headers: Record<string, string>) => {
+    vi.stubEnv("WEB_MONITOR_URL", "https://monitor.test/");
+    vi.stubEnv("WEB_MONITOR_KEY", "site-key");
+    const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    const { POST } = await import("../../kit/nextjs/app/api/web-monitor/ingest/route");
+    const { NextRequest } = await import("next/server");
+    const res = await POST(new NextRequest("https://shop.test/api/web-monitor/ingest", { method: "POST", headers, body: '{"events":[]}' }));
+    expect(res.status).toBe(204);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://monitor.test/ingest");
+    return new Headers(init.headers);
+  };
+
+  it("forwards batches with the key and the visitor's country from the hosting platform", async () => {
+    const sent = await forward({ "x-vercel-ip-country": "in" });
+    expect(sent.get("x-web-monitor-key")).toBe("site-key");
+    expect(sent.get("x-web-monitor-country")).toBe("IN");
+    expect((await forward({ "cloudfront-viewer-country": "AU" })).get("x-web-monitor-country")).toBe("AU");
+  });
+
+  it("sends no country when the platform reports none or something else", async () => {
+    expect((await forward({})).has("x-web-monitor-country")).toBe(false);
+    expect((await forward({ "cf-ipcountry": "203.0.113.9" })).has("x-web-monitor-country")).toBe(false);
+  });
+});
+
 describe("kit settings: app id and script", () => {
   beforeEach(() => {
     for (const k of ["WEB_MONITOR_URL", "WEB_MONITOR_APP_ID", "NEXT_PUBLIC_WEB_MONITOR_APP_ID", "npm_package_name"]) vi.stubEnv(k, "");
