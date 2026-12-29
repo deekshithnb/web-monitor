@@ -19,11 +19,14 @@ export function Stat({
   value,
   sub,
   href,
+  title,
 }: {
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
   href?: string;
+  /** Shown on hover, e.g. what the figure means. */
+  title?: string;
 }) {
   const body = (
     <>
@@ -33,11 +36,13 @@ export function Stat({
     </>
   );
   return href ? (
-    <Link href={href} className="card card-link">
+    <Link href={href} className="card card-link" title={title}>
       {body}
     </Link>
   ) : (
-    <div className="card">{body}</div>
+    <div className="card" title={title}>
+      {body}
+    </div>
   );
 }
 

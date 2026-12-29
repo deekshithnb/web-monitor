@@ -243,21 +243,6 @@ th.num {
   padding: 8px 0;
 }
 
-.suggestions {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.suggestions li {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.suggestions li:last-child {
-  border-bottom: none;
-}
-
 details summary {
   cursor: pointer;
 }
@@ -903,7 +888,9 @@ button.link-button {
 .dash,
 .dash-chart,
 .devices,
-.traffic {
+.traffic,
+.diagnosis,
+.home-numbers {
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
@@ -940,7 +927,9 @@ button.link-button {
   .dash,
   .dash-chart,
   .devices,
-  .traffic {
+  .traffic,
+  .diagnosis,
+  .home-numbers {
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -1445,11 +1434,28 @@ a.panel-stat:hover {
 }
 
 .side-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   font-weight: 600;
   font-size: 15px;
+}
+
+.side-brand .logo {
+  flex: none;
+}
+
+.side-brand-name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .side-nav {
@@ -1793,6 +1799,247 @@ a.panel-stat:hover {
 .live-browsers {
   margin: 10px 0 0;
   font-size: 13px;
+}
+
+/* Overview: status, key numbers, needs attention, data-flow check */
+
+.home-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+
+.home-score {
+  display: grid;
+  justify-items: center;
+  min-width: 72px;
+  font-size: 12px;
+}
+
+.home-score-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.home-score-value.good { color: var(--good); }
+.home-score-value.warn { color: var(--warn); }
+.home-score-value.poor { color: var(--poor); }
+
+.home-verdict {
+  flex: 1;
+  min-width: 240px;
+}
+
+.home-verdict strong {
+  font-size: 16px;
+}
+
+.home-deductions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.home-received {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.home-received.good { color: var(--good); }
+.home-received.warn { color: var(--warn); }
+
+.home-numbers {
+  margin-bottom: 8px;
+}
+
+.home-trend {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.home-trend.good { color: var(--good); }
+.home-trend.bad { color: var(--poor); }
+
+.home-spark {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin-top: 6px;
+}
+
+.home-spark polyline {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.home-more {
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.home-more summary {
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.home-attention ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-attention li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.home-attention li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.home-rank {
+  min-width: 22px;
+  text-align: center;
+}
+
+.home-attention-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.home-attention-text .muted {
+  font-size: 13px;
+}
+
+.home-flow {
+  border-color: var(--warn);
+}
+
+.home-flow ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.home-check {
+  display: flex;
+  gap: 8px;
+}
+
+.home-check-icon {
+  width: 16px;
+  flex: none;
+  font-weight: 600;
+  text-align: center;
+}
+
+.home-check.ok .home-check-icon { color: var(--good); }
+.home-check.fail .home-check-icon { color: var(--poor); }
+.home-check.unknown .home-check-icon { color: var(--muted); }
+
+/* "What's slowing this down" (Performance) */
+
+.diag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.diag-issue {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.diag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.diag-head .muted {
+  font-size: 13px;
+}
+
+.diag-meaning {
+  margin: 8px 0 0;
+}
+
+.diag-why,
+.diag-fix {
+  margin-top: 10px;
+}
+
+.diag-why p {
+  margin: 4px 0 0;
+}
+
+.diag-fix ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.diag-fix li + li {
+  margin-top: 4px;
+}
+
+.diag-issue code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.diag-parts {
+  margin: 8px 0 0;
+}
+
+.diag-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.diag-part,
+.diag-dot {
+  background: var(--c);
+}
+
+.diag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.diag-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+
+.diag-note {
+  margin: 8px 0 0;
+  font-size: 12px;
 }
 
 /* "CSV" download in a card heading */

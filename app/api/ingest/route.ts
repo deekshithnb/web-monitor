@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { maybeRunAlertChecks } from "@/lib/alerts/run";
 import { requestCountry } from "@/lib/geo";
 import { normalize, readBody, writeBatch } from "@/lib/ingest";
+import { noteIngest } from "@/lib/ingest-status";
 import { safeEqual } from "@/lib/secrets";
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -25,17 +26,19 @@ export async function POST(req: Request) {
   const ingestKey = process.env.INGEST_KEY ?? "";
   if (!ingestKey && process.env.NODE_ENV === "production") {
     console.error("Ingest refused: INGEST_KEY is not set");
+    noteIngest("no-key");
     return reply(503, "INGEST_KEY is not set");
   }
 
-  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return reply(413);
+  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return tooLarge();
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) return reply(413);
+  if (text.length > MAX_BODY_BYTES) return tooLarge();
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
+    noteIngest("bad-json");
     return reply(400, "Body must be JSON");
   }
 
@@ -43,6 +46,7 @@ export async function POST(req: Request) {
   // (browsers, since sendBeacon cannot set headers).
   const { key, items, defaults } = readBody(parsed);
   if (ingestKey && !safeEqual(req.headers.get("x-web-monitor-key") ?? key ?? "", ingestKey)) {
+    noteIngest("wrong-key");
     return reply(401);
   }
 
@@ -61,5 +65,12 @@ export async function POST(req: Request) {
     const origin = new URL(req.url).origin;
     after(() => maybeRunAlertChecks(origin).catch((err) => console.error("Alert check failed:", err)));
   }
+  // A key in the header means a server sent it: normally a site's ingest route.
+  noteIngest(req.headers.has("x-web-monitor-key") ? "accepted-site" : "accepted-direct");
   return reply(202);
+}
+
+function tooLarge() {
+  noteIngest("too-large");
+  return reply(413);
 }

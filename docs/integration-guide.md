@@ -167,7 +167,7 @@ app.use(requestHandler());       // before your routes: one trace per request
 app.use(errorHandler());         // after your routes: reports errors passed to next(err)
 ```
 
-Each request becomes a trace named by its route pattern (`GET /orders/:id`), so requests for different ids are grouped. `traceUpstream()` times calls to other services, `log.info/warn/error` sends log lines linked to the request, and `traceparent()` gives the value for a `<meta name="traceparent">` tag in server-rendered HTML. An incoming `traceparent` header is continued, so a request passed on from another traced service stays in the same trace.
+Each request becomes a trace named by its route pattern (`GET /orders/:id`), so requests for different ids are grouped. Server-side `fetch` calls to other services appear on the Requests page by themselves (as `POST api.example.com/graphql`); `traceUpstream()` gives a call a clearer name (`Magento: getCart`) and can report failures hidden in a 200 response, such as GraphQL errors, `log.info/warn/error` sends log lines linked to the request, and `traceparent()` gives the value for a `<meta name="traceparent">` tag in server-rendered HTML. An incoming `traceparent` header is continued, so a request passed on from another traced service stays in the same trace.
 
 ## 4.1 Readable browser stack traces (source maps)
 
@@ -220,5 +220,6 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 | Traces page stays empty | The OpenTelemetry packages are not installed, `startTracing()` is not called in `register()`, or `WEB_MONITOR_TRACE_SAMPLE_RATE` is `0`. Tracing never runs during `next build` |
 | Logs page stays empty | `startWebMonitor()` is not called in `register()`, or the log is written in the Edge runtime (only the Node.js runtime sends logs) |
 | A log line has no **Open the request trace** link | Tracing is off, the request was not sampled, or the line was written outside a request (at startup or in a timer) |
-| A trace shows the request but no upstream calls | The calls are not wrapped in `traceUpstream()`, or they run outside the request (for example in a background job) |
+| A trace shows the request but no upstream calls | The calls don't use `fetch` (for example axios or the `http` module) and aren't wrapped in `traceUpstream()`, or they run outside the request (for example in a background job) |
+| Requests page empty, and Traces has no requests either | The site's server sends no traces: check that `instrumentation.ts` re-exports `register` and that `WEB_MONITOR_URL` and `WEB_MONITOR_KEY` are set for the server at runtime |
 | Errors from different pages are not grouped | The `url` or `routePath` sent is the real path with ids; send the route pattern instead |

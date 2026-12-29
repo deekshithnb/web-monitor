@@ -49,7 +49,7 @@ const thresholdFor = (index: 0 | 1) => ({
   },
 });
 
-async function vitalSummaries(match: object): Promise<Record<VitalName, VitalSummary>> {
+export async function vitalSummaries(match: object): Promise<Record<VitalName, VitalSummary>> {
   const s = await getStore();
   const rows = await s.events
     .aggregate<{ _id: VitalName; p75: number[]; samples: number; good: number; poor: number }>([
@@ -173,10 +173,34 @@ const toPageLoad = (r: { p75: number[]; dcl: number[]; samples: number } | undef
   samples: r?.samples ?? 0,
 });
 
+/** Main-thread long tasks: count, blocking time (each task's time over 50 ms, added up) and p75 length. */
+async function longTasks(match: object) {
+  const s = await getStore();
+  return s.events
+    .aggregate<{ count: number; blockingMs: number; p75: number[] }>([
+      { $match: { ...match, type: "longtask" } },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          blockingMs: { $sum: { $max: [0, { $subtract: [{ $ifNull: ["$durationMs", 0] }, 50] }] } },
+          p75: p75Of("$durationMs"),
+        },
+      },
+    ])
+    .toArray();
+}
+
+const toLongTasks = (r: { count: number; blockingMs: number; p75: number[] } | undefined) => ({
+  count: r?.count ?? 0,
+  blockingMs: Math.round(r?.blockingMs ?? 0),
+  p75: firstValue(r?.p75),
+});
+
 export async function getPerformance(p: PerformanceParams) {
   const s = await getStore();
   const match = matchFilters(p.filters);
-  const [summary, trend, vitalRows, viewRows, loadRows, loadTotal] = await Promise.all([
+  const [summary, trend, vitalRows, viewRows, loadRows, loadTotal, breakdown, longTaskRows] = await Promise.all([
     vitalSummaries(match),
     vitalTrend(match, p.filters, p.vital),
     s.events
@@ -193,6 +217,8 @@ export async function getPerformance(p: PerformanceParams) {
       .toArray(),
     pageLoads(match, true),
     pageLoads(match, false),
+    slowBreakdowns(match),
+    longTasks(match),
   ]);
 
   const routes = new Map<string, RouteRow>();
@@ -216,10 +242,90 @@ export async function getPerformance(p: PerformanceParams) {
         ? (b.load?.p75 ?? -1) - (a.load?.p75 ?? -1) || b.views - a.views
         : b.views - a.views,
   );
-  return { summary, trend, load: toPageLoad(loadTotal[0]), routes: list.slice(0, ROUTE_LIMIT), totalRoutes: list.length };
+  return {
+    summary,
+    trend,
+    breakdown,
+    longTasks: toLongTasks(longTaskRows[0]),
+    load: toPageLoad(loadTotal[0]),
+    routes: list.slice(0, ROUTE_LIMIT),
+    totalRoutes: list.length,
+  };
 }
 
 export type Performance = Awaited<ReturnType<typeof getPerformance>>;
+
+// What made slow samples slow, from web-vitals attribution: the median of
+// each part (server response, image load, input delay, …) over the samples
+// rated worse than good, and the element most often involved. Only slow
+// samples count, so a few fast visits do not hide the cause.
+const median = (input: string) => ({ $percentile: { input, p: [0.5], method: "approximate" } });
+const at = (field: string) => `$data.attribution.${field}`;
+
+const PART_FIELDS = {
+  LCP: ["timeToFirstByte", "resourceLoadDelay", "resourceLoadDuration", "elementRenderDelay"],
+  FCP: ["timeToFirstByte", "firstByteToFCP"],
+  TTFB: ["waitingDuration", "cacheDuration", "dnsDuration", "connectionDuration", "requestDuration"],
+  INP: ["inputDelay", "processingDuration", "presentationDelay"],
+} as const satisfies Partial<Record<VitalName, readonly string[]>>;
+
+/** The most common value of a field among slow samples, as `{ _id, n }`. */
+const topOf = (name: VitalName, field: unknown) => [
+  { $match: { name } },
+  { $group: { _id: field, n: { $sum: 1 } } },
+  { $match: { _id: { $type: "string", $ne: "" } } },
+  { $sort: { n: -1, _id: 1 } },
+  { $limit: 1 },
+];
+
+/** Parts are medians in ms; `target` is the element, `url` the LCP image, `loadState` when it happened. */
+export type SlowBreakdown = { slow: number; parts: Record<string, number>; target?: string; url?: string; loadState?: string };
+
+export async function slowBreakdowns(match: object): Promise<Partial<Record<VitalName, SlowBreakdown>>> {
+  const s = await getStore();
+  type Top = { _id: string; n: number }[];
+  const parts = (name: VitalName, fields: readonly string[]) => [
+    { $match: { name } },
+    { $group: { _id: null, slow: { $sum: 1 }, ...Object.fromEntries(fields.map((f) => [f, median(at(f))])) } },
+  ];
+  const [row] = await s.events
+    .aggregate<Record<string, Record<string, unknown>[]>>([
+      { $match: { ...match, type: "vital", name: { $in: VITAL_NAMES } } },
+      { $set: { goodMax: thresholdFor(0) } },
+      { $match: { $expr: { $gt: ["$value", "$goodMax"] } } },
+      {
+        $facet: {
+          ...Object.fromEntries(Object.entries(PART_FIELDS).map(([name, fields]) => [name, parts(name as VitalName, fields)])),
+          CLS: [{ $match: { name: "CLS" } }, { $group: { _id: null, slow: { $sum: 1 } } }],
+          lcpTarget: topOf("LCP", { $ifNull: [at("target"), at("element")] }),
+          lcpUrl: topOf("LCP", at("url")),
+          inpTarget: topOf("INP", at("interactionTarget")),
+          inpLoad: topOf("INP", at("loadState")),
+          clsTarget: topOf("CLS", at("largestShiftTarget")),
+          clsLoad: topOf("CLS", at("loadState")),
+        },
+      },
+    ])
+    .toArray();
+  if (!row) return {};
+  const top = (key: string) => (row[key] as Top | undefined)?.[0]?._id;
+  const out: Partial<Record<VitalName, SlowBreakdown>> = {};
+  for (const name of VITAL_NAMES) {
+    const g = row[name]?.[0];
+    if (!g) continue;
+    const fields: readonly string[] = name in PART_FIELDS ? PART_FIELDS[name as keyof typeof PART_FIELDS] : [];
+    const values: Record<string, number> = {};
+    for (const f of fields) {
+      const v = firstValue(g[f]);
+      if (v !== null) values[f] = Math.max(0, v);
+    }
+    out[name] = { slow: Number(g.slow) || 0, parts: values };
+  }
+  if (out.LCP) Object.assign(out.LCP, { target: top("lcpTarget"), url: top("lcpUrl") });
+  if (out.INP) Object.assign(out.INP, { target: top("inpTarget"), loadState: top("inpLoad") });
+  if (out.CLS) Object.assign(out.CLS, { target: top("clsTarget"), loadState: top("clsLoad") });
+  return out;
+}
 
 // The element each vital points at, from web-vitals attribution: the LCP
 // element, the element of the slowest interaction, the element that shifted.
@@ -236,7 +342,7 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
     ...matchFilters(p.filters),
     ...(p.route === "/" ? { $or: [{ route: "/" }, { route: { $exists: false } }] } : { route: p.route }),
   };
-  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows, files, loadRows] = await Promise.all([
+  const [summary, trend, views, viewChart, longTaskRows, targetRows, networkRows, files, loadRows, breakdown] = await Promise.all([
     vitalSummaries(match),
     vitalTrend(match, p.filters, p.vital),
     s.events.countDocuments({ ...match, type: "pageview" }),
@@ -246,19 +352,7 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
         { $group: { _id: bucketStart(p.filters), count: { $sum: 1 } } },
       ])
       .toArray(),
-    s.events
-      .aggregate<{ count: number; blockingMs: number; p75: number[] }>([
-        { $match: { ...match, type: "longtask" } },
-        {
-          $group: {
-            _id: null,
-            count: { $sum: 1 },
-            blockingMs: { $sum: { $max: [0, { $subtract: [{ $ifNull: ["$durationMs", 0] }, 50] }] } },
-            p75: p75Of("$durationMs"),
-          },
-        },
-      ])
-      .toArray(),
+    longTasks(match),
     Promise.all(
       Object.entries(TARGET_FIELD).map(async ([name, fields]) => {
         const target = fields!.reduceRight<unknown>((rest, f) => ({ $ifNull: [f, rest] }), null);
@@ -291,6 +385,7 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
       .toArray(),
     slowFiles(match, 10),
     pageLoads(match, false),
+    slowBreakdowns(match),
   ]);
 
   return {
@@ -301,11 +396,8 @@ export async function getRoutePerformance(p: PerformanceParams & { route: string
     trend,
     views,
     viewChart: fillBuckets(p.filters, viewChart),
-    longTasks: {
-      count: longTaskRows[0]?.count ?? 0,
-      blockingMs: Math.round(longTaskRows[0]?.blockingMs ?? 0),
-      p75: firstValue(longTaskRows[0]?.p75),
-    },
+    longTasks: toLongTasks(longTaskRows[0]),
+    breakdown,
     targets: Object.fromEntries(targetRows) as Partial<Record<VitalName, { target: string; samples: number; p75: number }[]>>,
     // Slowest first among the most-called targets.
     network: networkRows

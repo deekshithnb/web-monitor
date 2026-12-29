@@ -1,4 +1,4 @@
-# Deploying Your Own Web Monitor
+# Deploying Sightglass
 
 Each project runs its own copy of web-monitor with its own MongoDB database ([ADR-0011](architecture/decisions/0011-self-hosted-toolkit.md)). Pick one of the three ways below, then connect your site with the [integration guide](integration-guide.md).
 
@@ -11,7 +11,7 @@ Every copy needs the same three settings; the rest are optional. Generate the tw
 | `DASHBOARD_PASSWORD` | Yes (production) | Admin password (resolve issues, change alerts). Without it, the dashboard answers `503` |
 | `DASHBOARD_VIEWER_PASSWORD` | No | Read-only password: viewers see everything but cannot resolve issues or change alerts. Changing either password signs everyone out |
 | `MONGODB_DB` | No (`web_monitor`) | Database name; use one per environment if they share a cluster |
-| `MONITOR_NAME` | No (`Web Monitor`) | Name in the dashboard header, browser tab and sign-in page |
+| `MONITOR_NAME` | No (`Sightglass`) | Name in the dashboard header, browser tab and sign-in page |
 | `RETENTION_DAYS` | No (`14`) | Days to keep events, errors, traces and logs. Issues are kept |
 | `STORAGE_LIMIT_MB` | No | Your MongoDB plan's storage size; the Overview then shows how full it is |
 | `SOURCEMAP_KEY` | No | Key build pipelines use to upload source maps ([kit README](../kit/README.md#source-maps)). Without it, uploads answer `503` |
