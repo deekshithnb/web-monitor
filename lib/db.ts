@@ -14,6 +14,7 @@ import type {
   SourceMapDoc,
   SpanDoc,
 } from "./types";
+import type { IngestStatusDoc } from "./ingest-status";
 
 export type Store = {
   client: MongoClient;
@@ -31,6 +32,7 @@ export type Store = {
   audit: Collection<AuditDoc>;
   deploys: Collection<DeployDoc>;
   presence: Collection<PresenceDoc>;
+  ingestStatus: Collection<IngestStatusDoc>;
 };
 
 /** Alert history is kept longer than telemetry, to compare incidents. */
@@ -88,6 +90,7 @@ async function connect(): Promise<Store> {
     audit: db.collection("audit_log"),
     deploys: db.collection("deploys"),
     presence: db.collection("presence"),
+    ingestStatus: db.collection("ingest_status"),
   };
   await ensureIndexes(store);
   // In the background: startup must not wait for it.

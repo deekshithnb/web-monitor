@@ -280,3 +280,41 @@ describe("landing page views and country", () => {
     expect(normalize([browser("pageview", {})], { country: "Narnia" }).events[0].country).toBeUndefined();
   });
 });
+
+describe("server fetch calls as upstream calls", () => {
+  const span = (data: Record<string, unknown>) => ({ kind: "span", app: "shop", env: "production", ts: Date.now(), data: { traceId: "a".repeat(32), durationMs: 120, ...data } });
+  const fetchSpan = (name: string, extra: Record<string, unknown> = {}) =>
+    span({ spanId: "1".repeat(16), name, spanKind: "client", attrs: { "http.url": name.split(" ")[2], "http.method": name.split(" ")[1], "net.peer.name": "mage.shop.test", "next.span_type": "AppRender.fetch" }, ...extra });
+
+  it("names Next.js fetch spans by method, host and path, with ids grouped", async () => {
+    const { outgoingCallName } = await import("@/lib/ingest");
+    expect(outgoingCallName("fetch POST https://Mage.Shop.test/graphql", {})).toBe("POST mage.shop.test/graphql");
+    expect(outgoingCallName("fetch GET https://api.shop.test/products/12345/reviews", {})).toBe("GET api.shop.test/products/:id/reviews");
+    expect(outgoingCallName("fetch GET https://api.shop.test", {})).toBe("GET api.shop.test/");
+    expect(outgoingCallName("fetch GET http://localhost:3000/_next/data", { "next.span_type": "NextNodeServer.internalFetch" })).toBeUndefined();
+    expect(outgoingCallName("GET /api/cart", {})).toBeUndefined();
+  });
+
+  it("marks them as upstream calls with the query string removed", () => {
+    const [s] = normalize([fetchSpan("fetch POST https://mage.shop.test/graphql?token=secret")], {}).spans;
+    expect(s).toMatchObject({ name: "POST mage.shop.test/graphql", kind: "client", upstream: true });
+    expect(JSON.stringify(s)).not.toContain("secret");
+  });
+
+  it("leaves server and internal spans alone", () => {
+    const spans = normalize([span({ name: "GET /products", spanKind: "server" }), span({ name: "render route", spanKind: "internal" })], {}).spans;
+    expect(spans.map((s) => s.upstream)).toEqual([undefined, undefined]);
+  });
+
+  it("counts a fetch inside traceUpstream() once, under the named call", () => {
+    const spans = normalize(
+      [
+        fetchSpan("fetch POST https://mage.shop.test/graphql", { parentSpanId: "2".repeat(16) }),
+        span({ spanId: "2".repeat(16), name: "Magento: getCart", spanKind: "client", upstream: true, attrs: { "server.address": "mage.shop.test" } }),
+      ],
+      {},
+    ).spans;
+    expect(spans.find((s) => s.name === "Magento: getCart")?.upstream).toBe(true);
+    expect(spans.find((s) => s.name === "POST mage.shop.test/graphql")?.upstream).toBeUndefined();
+  });
+});

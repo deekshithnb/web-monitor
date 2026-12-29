@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { logout } from "@/app/login/actions";
 import type { Viewer } from "@/lib/auth";
+import { Logo } from "./Logo";
 import { NAV, SIDEBAR_COOKIE } from "./nav";
 
 // Left navigation. Expanded it shows icons with labels; collapsed it is an
@@ -83,7 +84,8 @@ export function Sidebar({
             </span>
           </button>
           <span className="side-brand" title={name}>
-            {name}
+            <Logo />
+            <span className="side-brand-name">{name}</span>
           </span>
         </div>
         <nav className="side-nav">

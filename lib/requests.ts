@@ -64,9 +64,9 @@ const failedExpr = { $or: [{ $eq: ["$ok", false] }, { $gte: ["$httpStatus", 500]
 // Attribute names such as "server.address" contain dots, which field paths
 // cannot address; $getField reads them as plain keys.
 const attr = (field: string) => ({ $getField: { field, input: "$attrs" } });
-// Which service was called: OpenTelemetry's server.address, or the host the
-// older server-span format sends.
-const hostExpr = { $ifNull: [attr("server.address"), "$attrs.host"] };
+// Which service was called: OpenTelemetry's server.address, the host of a
+// Next.js fetch span, or the host the older server-span format sends.
+const hostExpr = { $ifNull: [attr("server.address"), attr("net.peer.name"), "$attrs.host"] };
 
 const statsGroup = {
   calls: { $sum: 1 },

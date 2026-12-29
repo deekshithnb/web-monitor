@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { CsvButton } from "@/components/CsvButton";
+import { Diagnosis } from "@/components/Diagnosis";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, FactCard, Header, StorageError } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint, VitalValue } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
+import { diagnose } from "@/lib/diagnosis";
 import { formatBucket, formatCount, formatMs, formatVital } from "@/lib/format";
 import { VITAL_NAMES } from "@/lib/insights";
 import { getPerformance, parsePerformanceParams, SORT_OPTIONS, type Performance, type PerformanceParams } from "@/lib/performance";
@@ -51,6 +53,16 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
   return (
     <>
       <VitalCards summary={data.summary} selected={p.vital} hrefFor={(vital) => performanceHref(p, { vital })} />
+
+      <Diagnosis
+        scope="the site"
+        issues={diagnose({
+          summary: data.summary,
+          breakdown: data.breakdown,
+          longTasks: data.longTasks,
+          views: data.routes.reduce((a, r) => a + r.views, 0),
+        })}
+      />
 
       <section className="grid" aria-label="Page load">
         <FactCard label="Page load p75" value={formatMs(data.load.p75)} />

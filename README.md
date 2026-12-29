@@ -1,6 +1,6 @@
-# Web Monitor
+# Sightglass
 
-Web Monitor collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
+Sightglass collects errors, traces, logs and performance telemetry from a website (browser and server) and shows them in a Next.js dashboard. Data is stored in MongoDB. Each project runs its own copy: deploy it with the [deploy guide](docs/deploy.md), then connect your site with the [integration guide](docs/integration-guide.md).
 
 Status: the lean v1 dashboard ([docs/lean-v1](docs/lean-v1/README.md)) is complete: Overview, Issues, Traces, Logs, Performance and Requests pages, plus a Metrics dashboard of charts and gauges. Making it a reusable toolkit is in progress ([docs/toolkit](docs/toolkit/README.md)); steps T1 (configuration, release filter, Docker, deploy guide), T2 (script tag v2), T3 (instrumentation kit), T4 (source maps), T5 (sessions) and T6 (alerts) are done.
 
@@ -104,7 +104,7 @@ Not required, but set them in every production copy.
 | Variable | Default | Purpose | Why set it |
 | --- | --- | --- | --- |
 | `MONITOR_URL` | — | The dashboard's public address, e.g. `https://monitor.example.com` | Alert messages link to the dashboard. Without it, alerts sent by the timer have no link |
-| `MONITOR_NAME` | `Web Monitor` | Name in the sidebar, browser tab and sign-in page, e.g. `Shop Monitor` | Tells copies for different projects apart |
+| `MONITOR_NAME` | `Sightglass` | Name in the sidebar, browser tab and sign-in page, e.g. `Shop Monitor` | Tells copies for different projects apart |
 | `DASHBOARD_VIEWER_PASSWORD` | — | Read-only sign-in: sees every page, cannot resolve issues or change alerts | Share the dashboard without sharing admin rights. Changing either password signs everyone out |
 | `RETENTION_DAYS` | `14` | Days events, errors, traces and logs are kept; older data is deleted automatically. Issues are kept | Match it to your storage size and how far back you look |
 | `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size, e.g. `512` | The Overview shows how full storage is |
@@ -115,7 +115,7 @@ Not required, but set them in every production copy.
 | Feature | Variable | Default | Purpose |
 | --- | --- | --- | --- |
 | Email alerts | `SMTP_URL` | — | SMTP server, e.g. `smtps://USER:PASSWORD@smtp.example.com:465`; URL-encode special characters in the password |
-| Email alerts | `ALERT_EMAIL_FROM` | — | Sender address, e.g. `Web Monitor <alerts@example.com>`; must be allowed by the SMTP server |
+| Email alerts | `ALERT_EMAIL_FROM` | — | Sender address, e.g. `Sightglass <alerts@example.com>`; must be allowed by the SMTP server |
 | Alerts on serverless hosting (Vercel) | `CRON_SECRET` | — | Protects `/api/alerts/check`, which a scheduler calls every minute or few ([alerts guide](docs/alerts.md#how-checks-run)). Without it the endpoint answers `503` |
 | Alerts on long-running servers | `ALERT_CHECK_INTERVAL_SECONDS` | `60` | Seconds between alert checks on Docker, VMs, `npm start`; `0` turns the timer off |
 | Source maps in S3 | `SOURCEMAP_STORAGE` | `mongodb` | `mongodb` (stored in the same database) or `s3` |
@@ -207,7 +207,7 @@ Tables on Issues, Performance, Requests, Traces, Devices and Traffic have a **CS
 
 | Path | Purpose | Login |
 | --- | --- | --- |
-| `/` | Overview dashboard, with **Live now**: visitors active in the last 2 minutes, the pages they are on, their device types and countries, updated every 60 seconds | Yes |
+| `/` | Overview dashboard. At the top: a one-line **status** (the worst problem, new issues and how traffic compares) with the health score and what lowered it, and when data last arrived; **key numbers** (page views, errors per 100 page views, main content load, server response, failed requests) with a trend against the previous period of the same length and a sparkline; **Needs attention**, at most five ranked items from the performance diagnosis, new or reopened issues and failing upstream calls, each with a link; and, when nothing has arrived for 30 minutes, a **data-flow check** (`INGEST_KEY` set, batches refused for a wrong key, whether the site's route is delivering, consent). Then **Live now**: visitors active in the last 2 minutes, the pages they are on, their device types and countries, updated every 60 seconds | Yes |
 | `/metrics` | Dashboard panels: errors, new issues, page views and failed requests with sparklines; web vital gauges; errors, traffic (with the previous period), server requests and response time over time; one vital's p50 / p75 / p90 / p95 per interval; each vital's p75 with its good / poor limits; upstream call times; top issues and errors by browser. Hover for values, click legend entries to hide series, switch any chart to a table; optional auto-refresh | Yes |
 | `/issues` | Error groups: filter by status, source and text; sort; page. An **errors over time** chart (browser and server stacked, deploy markers) follows every filter and the status tab | Yes |
 | `/issues/<id>` | One issue: occurrences over time, affected routes / browsers / releases, breadcrumbs (recent navigations and console errors) for each occurrence, recent stacks (browser stacks mapped to original source when maps were uploaded); resolve, ignore, reopen | Yes |
@@ -215,11 +215,11 @@ Tables on Issues, Performance, Requests, Traces, Devices and Traffic have a **CS
 | `/traces` | Server requests: filter by status, duration and route; most recent or slowest first | Yes |
 | `/traces/<traceId>` | One request as a timeline of its spans, with its errors and logs | Yes |
 | `/logs` | Server and browser log lines: filter by level, source and text; each opens its request trace. A **log lines over time** chart, stacked by level (errors, warnings, info, debug), follows the filters, e.g. Level: Errors + Source: Server for server errors over time | Yes |
-| `/performance` | Page load time p75 (to the end of the load event, and DOMContentLoaded) site-wide and per route, with a "Slowest load first" sort; Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest | Yes |
+| `/performance` | Page load time p75 (to the end of the load event, and DOMContentLoaded) site-wide and per route, with a "Slowest load first" sort; Web vitals p75 with good / needs work / poor shares, p75 over time, and every route's vitals; sort by views or by the slowest. **What's slowing the site down** explains each vital that is not good in plain words: what visitors experience, the main cause (where a slow visit's time goes, such as server response, image download or a click handler, and the element involved) and fixes for that cause | Yes |
 | `/traffic` | Where visits come from: Direct, Search, Social, Email, Paid and Other sites with their share and a chart over time, the top sources, campaigns (from `utm_*` tags) and landing pages, and countries with visits, page views, load time, LCP and errors. A visit is the first page view of a page load that did not come from the site itself. Live now on the Overview also lists visitors by country | Yes |
 | `/devices` | Mobile, tablet and desktop share of page views and visits (full page loads that start a visit), page views by device over time, load time and every vital's p75 per device, and browsers, browser versions, operating systems and OS versions with their load time, LCP and errors; a device filter narrows the browser and OS tables. **Live by device** at the top: visitors on the site now per device and the last 15 minutes of page views, load time, LCP, INP, CLS and errors, updated every 30 seconds | Yes |
-| `/performance/route?route=<path>` | One route: page load time and DOMContentLoaded p75, vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests | Yes |
-| `/requests` | Calls to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate | Yes |
+| `/performance/route?route=<path>` | One route: page load time and DOMContentLoaded p75, vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests, and **What's slowing this page down** with causes and fixes for that page, including render-blocking files | Yes |
+| `/requests` | Calls the site's server makes to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate. Every server-side `fetch` Next.js traces is listed as `METHOD host/path` (ids in the path grouped as `:id`) without code changes; calls wrapped in `traceUpstream()` keep their own name and are counted once | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
 | `/releases` | Every release compared with the one before it (browser errors per page view, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
 | `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |

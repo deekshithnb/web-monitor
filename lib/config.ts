@@ -2,7 +2,7 @@
 // copy of web-monitor serves one project (docs/toolkit/README.md).
 
 /** Name shown in the dashboard header, browser tab and sign-in page. */
-export const monitorName = () => process.env.MONITOR_NAME?.trim() || "Web Monitor";
+export const monitorName = () => process.env.MONITOR_NAME?.trim() || "Sightglass";
 
 /**
  * The database plan's storage limit in bytes, from STORAGE_LIMIT_MB, so the

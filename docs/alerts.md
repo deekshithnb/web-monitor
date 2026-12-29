@@ -38,7 +38,7 @@ Use **Test** next to a channel to send a test message; the result shows on the p
   "title": "New issue: TypeError: Cannot read properties of undefined (reading 'total')",
   "text": "browser · production · /cart · release 1.4.2\n1 event · first seen 2026-12-16 05:43:40 UTC",
   "url": "https://monitor.example.com/issues/6b22250d4e64e88de0c4173f",
-  "monitor": "Web Monitor",
+  "monitor": "Sightglass",
   "firedAt": "2026-12-16T05:44:30.448Z"
 }
 ```
@@ -59,7 +59,7 @@ const valid = given.length === expected.length && timingSafeEqual(given, expecte
 | --- | --- | --- |
 | `MONITOR_URL` | Links in messages | The dashboard's public address, e.g. `https://monitor.example.com`. Without it, checks started by a request use that request's address, and timer checks send messages without a link |
 | `SMTP_URL` | Email | SMTP server, e.g. `smtps://USER:PASSWORD@email-smtp.eu-west-1.amazonaws.com:465` (AWS SES), `smtp://apikey:KEY@smtp.sendgrid.net:587`. Put special characters in the password URL-encoded |
-| `ALERT_EMAIL_FROM` | Email | Sender, e.g. `Web Monitor <alerts@example.com>`; must be allowed by the SMTP provider |
+| `ALERT_EMAIL_FROM` | Email | Sender, e.g. `Sightglass <alerts@example.com>`; must be allowed by the SMTP provider |
 | `CRON_SECRET` | Scheduled checks | Protects `/api/alerts/check` (below) |
 | `ALERT_CHECK_INTERVAL_SECONDS` | Long-running servers | Seconds between timer checks; default `60`, `0` turns the timer off |
 

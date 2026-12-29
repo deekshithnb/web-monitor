@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { authMode, safeNextPath } from "@/lib/auth";
+import { Logo } from "@/components/Logo";
 import { monitorName } from "@/lib/config";
 import { login } from "./actions";
 
@@ -16,7 +17,10 @@ export default async function LoginPage({
   return (
     <main className="login">
       <form action={login} className="card login-card">
-        <h1>{monitorName()}</h1>
+        <h1 className="login-brand">
+          <Logo size={32} />
+          {monitorName()}
+        </h1>
         <label htmlFor="name">Your name</label>
         <input id="name" name="name" autoComplete="name" maxLength={60} required autoFocus />
         <label htmlFor="password">Dashboard password</label>

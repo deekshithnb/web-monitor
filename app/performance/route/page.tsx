@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { Diagnosis } from "@/components/Diagnosis";
 import { FilterBar } from "@/components/FilterBar";
 import { BarChart, FactCard, Header, StorageError, Table } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
+import { diagnose } from "@/lib/diagnosis";
 import { formatBucket, formatBytes, formatCount, formatMs, formatPercent, formatVital } from "@/lib/format";
 import type { VitalName } from "@/lib/insights";
 import {
@@ -65,6 +67,11 @@ function RouteBody({ data, p }: { data: RoutePerformance; p: PerformanceParams }
       </section>
 
       <VitalCards summary={data.summary} selected={p.vital} hrefFor={(vital) => performanceHref(p, { vital })} />
+
+      <Diagnosis
+        scope="this page"
+        issues={diagnose({ summary: data.summary, breakdown: data.breakdown, longTasks: data.longTasks, views: data.views, files: data.files })}
+      />
 
       <div className="two-col">
         <section className="card">

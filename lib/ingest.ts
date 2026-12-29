@@ -112,6 +112,7 @@ export function normalize(items: unknown[], defaults: Defaults): Batch {
     if (typeof raw.kind === "string") addItem(batch, raw, defaults);
     else if (typeof raw.type === "string") addPrototypeItem(batch, raw, defaults);
   }
+  dropNestedCalls(batch.spans);
   return batch;
 }
 
@@ -296,24 +297,59 @@ function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
         data: obj(data.attrs),
       });
       return;
-    case "span":
+    case "span": {
+      const name = data.name ? stripUrlQueries(scrubText(data.name, 200)) : "unknown";
+      const kind = str(data.spanKind, 20) ?? "internal";
+      const attrs = obj(data.attrs);
+      const outgoing = kind === "client" ? outgoingCallName(name, attrs) : undefined;
       batch.spans.push({
         ...ctx,
         spanId: id(data.spanId, SPAN_ID) ?? newSpanId(),
         parentSpanId: id(data.parentSpanId, SPAN_ID),
-        name: data.name ? stripUrlQueries(scrubText(data.name, 200)) : "unknown",
-        kind: str(data.spanKind, 20) ?? "internal",
+        name: outgoing ?? name,
+        kind,
         durationMs: num(data.durationMs) ?? 0,
         ok: data.ok !== false,
         httpStatus: num(data.httpStatus),
-        upstream: data.upstream === true ? true : undefined,
-        attrs: obj(data.attrs),
+        upstream: data.upstream === true || outgoing ? true : undefined,
+        attrs,
       });
       return;
+    }
     case "log":
       pushLog(batch, { ...ctx, level: data.level, message: data.message, spanId: data.spanId, attrs: data.attrs });
       return;
   }
+}
+
+// A server's own HTTP calls to other services, as Next.js traces every
+// server-side fetch: "fetch POST https://shop.example.com/graphql". They count
+// as upstream calls (Requests page, alerts) without the site wrapping each
+// call in traceUpstream(). Next.js's internal fetches are left out.
+const FETCH_SPAN = /^fetch ([A-Z]+) https?:\/\/([^/\s]+)(\S*)$/;
+// Ids in a path ("/products/12345", "/carts/9f1c…") would make every call its own row.
+const ID_SEGMENT = /^(?:\d+|[0-9a-f]{8,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** "POST shop.example.com/graphql" for an outgoing HTTP call, or undefined for other client spans. */
+export function outgoingCallName(name: string, attrs: Record<string, unknown> | undefined) {
+  const type = attrs?.["next.span_type"];
+  if (typeof type === "string" && type.includes("internalFetch")) return undefined;
+  const m = FETCH_SPAN.exec(name);
+  if (!m) return undefined;
+  const path = (m[3] || "/")
+    .split("/")
+    .map((segment) => (ID_SEGMENT.test(segment) ? ":id" : segment))
+    .join("/");
+  return `${m[1]} ${m[2].toLowerCase()}${path}`.slice(0, 200);
+}
+
+/**
+ * A fetch inside traceUpstream() is the same call twice: the named upstream
+ * span and Next.js's fetch span under it. Only the named one counts.
+ */
+function dropNestedCalls(spans: SpanDoc[]) {
+  const named = new Set(spans.filter((s) => s.upstream && !s.attrs?.["http.url"]).map((s) => s.spanId));
+  for (const s of spans) if (s.kind === "client" && s.parentSpanId && named.has(s.parentSpanId) && s.attrs?.["http.url"]) s.upstream = undefined;
 }
 
 type LogContext = Omit<LogDoc, "level" | "message" | "traceId" | "spanId" | "attrs">;
@@ -379,7 +415,19 @@ export async function writeBatch(batch: Batch) {
   const s = await getStore();
   const writes: Promise<unknown>[] = [];
   if (batch.events.length) writes.push(s.events.insertMany(batch.events, { ordered: false }));
-  if (batch.spans.length) writes.push(s.spans.insertMany(batch.spans, { ordered: false }));
+  if (batch.spans.length) {
+    writes.push(
+      s.spans.insertMany(batch.spans, { ordered: false }).then(async () => {
+        // A named upstream span ends after its fetch, so the fetch may have come in an earlier batch.
+        const named = batch.spans.filter((x) => x.upstream && !x.attrs?.["http.url"] && x.traceId);
+        if (!named.length) return;
+        await s.spans.updateMany(
+          { traceId: { $in: named.map((x) => x.traceId!) }, parentSpanId: { $in: named.map((x) => x.spanId) }, kind: "client", upstream: true },
+          { $unset: { upstream: "" } },
+        );
+      }),
+    );
+  }
   if (batch.logs.length) writes.push(s.logs.insertMany(batch.logs, { ordered: false }));
   if (batch.errors.length) {
     writes.push(s.errors.insertMany(batch.errors, { ordered: false }));

@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { FilterBar } from "@/components/FilterBar";
+import { DataFlowCheck, KeyNumbers, NeedsAttention, StatusCard } from "@/components/Home";
 import { LiveNow } from "@/components/LiveNow";
 import { Time } from "@/components/TimeProvider";
 import { Header, Stat, StorageError, Table } from "@/components/ui";
+import { VITAL_CARD_HINT } from "@/components/vitals";
 import { storageLimitBytes } from "@/lib/config";
 import { NO_FILTER_OPTIONS } from "@/lib/db";
 import { filterParams, parseFilters } from "@/lib/filters";
 import { errorTitle, formatBytes, formatCount, formatMs, formatVital } from "@/lib/format";
-import { healthScore, suggestions, VITAL_NAMES } from "@/lib/insights";
+import { getHome, type Home } from "@/lib/home";
+import { VITAL_NAMES } from "@/lib/insights";
 import { getLiveNow, type LiveNow as LiveData } from "@/lib/live";
 import { getOverview, type Overview } from "@/lib/overview";
 
@@ -21,11 +24,13 @@ export default async function OverviewPage({
 }) {
   const filters = parseFilters(await searchParams);
   let overview: Overview | null = null;
+  let home: Home | null = null;
   let live: LiveData | null = null;
   let loadError: string | null = null;
   try {
     // The live count is optional: the page still loads if it fails.
     [overview, live] = await Promise.all([getOverview(filters), getLiveNow(filters.env).catch(() => null)]);
+    home = await getHome(filters, overview);
   } catch (err) {
     console.error("Failed to load overview:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -39,11 +44,8 @@ export default async function OverviewPage({
       <FilterBar filters={filters} options={overview?.filterOptions ?? NO_FILTER_OPTIONS}>
         <AutoRefresh />
       </FilterBar>
-      {overview ? (
-        <>
-          <LiveNow initial={live} env={filters.env} />
-          <OverviewBody o={overview} filterQuery={filterQuery} />
-        </>
+      {overview && home ? (
+        <OverviewBody o={overview} home={home} filterQuery={filterQuery} live={<LiveNow initial={live} env={filters.env} />} />
       ) : (
         <StorageError message={loadError} />
       )}
@@ -51,53 +53,35 @@ export default async function OverviewPage({
   );
 }
 
-/** `path` with the current filters and any extra parameters. */
+/** `path` with the current filters and any extra parameters; `path` may carry its own query and #fragment. */
 function withFilters(filterQuery: URLSearchParams, path: string, extra: Record<string, string> = {}) {
+  const [beforeHash, hash] = path.split("#");
+  const [pathname, query] = beforeHash.split("?");
   const params = new URLSearchParams(filterQuery);
+  for (const [k, v] of new URLSearchParams(query)) params.set(k, v);
   for (const [k, v] of Object.entries(extra)) params.set(k, v);
   const qs = params.toString();
-  return qs ? `${path}?${qs}` : path;
+  return `${pathname}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`;
 }
 
-function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchParams }) {
-  const score = healthScore(o);
-  const scoreClass = score >= 85 ? "good" : score >= 60 ? "warn" : "poor";
-  const tips = suggestions(o);
-
+function OverviewBody({ o, home, filterQuery, live }: { o: Overview; home: Home; filterQuery: URLSearchParams; live: React.ReactNode }) {
+  const link = (path: string) => withFilters(filterQuery, path);
   return (
     <>
-      <section className="grid" aria-label="Summary">
-        <Stat label="Health score" value={<span className={`badge ${scoreClass}`}>{score} / 100</span>} />
-        <Stat label="Page views" value={formatCount(o.pageViews)} />
-        <Stat
-          label="New issues"
-          value={formatCount(o.newIssues)}
-          sub={`${formatCount(o.openIssues)} open with recent events`}
-          href={withFilters(filterQuery, "/issues")}
-        />
-        <Stat label="Browser errors" value={formatCount(o.errorsBySource.browser)} href={withFilters(filterQuery, "/issues", { source: "browser" })} />
-        <Stat label="Server errors" value={formatCount(o.errorsBySource.server)} href={withFilters(filterQuery, "/issues", { source: "server" })} />
-        <Stat
-          label="Server requests"
-          value={formatCount(o.requests.count)}
-          sub={
-            o.requests.count
-              ? `p75 ${formatMs(o.requests.p75)} · ${formatCount(o.requests.failed)} failed`
-              : "No traced requests"
-          }
-          href={withFilters(filterQuery, "/traces")}
-        />
-        <Stat label="Failed browser requests" value={formatCount(o.failedNetworkCount)} />
-        <Stat label="Blocking time" value={formatMs(o.blockingMs)} sub={`${formatCount(o.longTasks)} long tasks`} />
-      </section>
+      <StatusCard home={home} />
+      <DataFlowCheck home={home} />
+      <KeyNumbers home={home} o={o} link={link} />
+      <NeedsAttention home={home} link={link} />
+      {live}
 
-      <section className="grid" aria-label="Web vitals (p75)">
+      <section className="grid" aria-label="Web vitals">
         {VITAL_NAMES.map((name) => {
           const v = o.vitals[name];
           return (
             <Stat
               key={name}
-              label={`${name} · p75`}
+              label={name}
+              title={VITAL_CARD_HINT}
               value={formatVital(name, v.p75)}
               sub={
                 <>
@@ -109,22 +93,6 @@ function OverviewBody({ o, filterQuery }: { o: Overview; filterQuery: URLSearchP
             />
           );
         })}
-      </section>
-
-      <section className="card" style={{ marginBottom: 16 }}>
-        <h2>Suggestions</h2>
-        {tips.length ? (
-          <ul className="suggestions">
-            {tips.map((t, i) => (
-              <li key={i}>
-                <strong>{t.area}:</strong> {t.title}
-                <div className="muted">{t.fix}</div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="empty">Nothing to fix in this time range.</p>
-        )}
       </section>
 
       <div className="two-col">

@@ -43,3 +43,13 @@ export function formatBytes(bytes: number) {
 /** CLS has no unit; the other vitals are milliseconds. */
 export const formatVital = (name: string, value: number | null) =>
   value === null ? "—" : name === "CLS" ? value.toFixed(3) : formatMs(value);
+
+/** "12 s ago", "4 min ago", "3 h ago", "2 days ago": how long before `now`. */
+export function formatAgo(at: Date | number, now: Date | number = Date.now()) {
+  const s = Math.max(0, Math.round((Number(now) - Number(at)) / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const days = Math.floor(s / 86400);
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+}

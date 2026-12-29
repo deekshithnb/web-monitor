@@ -19,7 +19,7 @@ export function VitalCards({
   hrefFor: (vital: VitalName) => string;
 }) {
   return (
-    <section className="grid" aria-label="Web vitals (p75)">
+    <section className="grid" aria-label="Web vitals">
       {VITAL_NAMES.map((name) => {
         const v = summary[name];
         return (
@@ -28,8 +28,9 @@ export function VitalCards({
             href={hrefFor(name)}
             className="card card-link"
             aria-current={name === selected ? "true" : undefined}
+            title={VITAL_CARD_HINT}
           >
-            <div className="stat-label">{name} · p75</div>
+            <div className="stat-label">{name}</div>
             <div className="stat-value">{formatVital(name, v.p75)}</div>
             <div className="stat-sub">
               <span className={`badge ${v.rating}`}>{RATING_LABEL[v.rating]}</span> {formatCount(v.samples)} samples
@@ -51,6 +52,9 @@ export function VitalCards({
     </section>
   );
 }
+
+/** What a vital card's figure means, shown on hover: its 75th percentile. */
+export const VITAL_CARD_HINT = "For most visits: 3 in 4 measured visits were this fast or faster";
 
 /** A p75 value as a coloured badge, or a dash without samples. */
 export function VitalValue({ name, value }: { name: VitalName; value?: { p75: number; rating: Rating } }) {
