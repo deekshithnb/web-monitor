@@ -44,7 +44,7 @@ Or use the **Next.js kit** in [`kit/nextjs`](../kit/nextjs): ready-made files yo
 2. Set `WEB_MONITOR_URL`, `WEB_MONITOR_KEY` and `WEB_MONITOR_APP_ID` on your host for production.
 3. Optionally render `<TraceMeta />` in per-request pages.
 
-Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/server.ts` in your code.
+Then use `log`, `traceUpstream` and `recordServerError` from `lib/web-monitor/server.ts` in your code, and from package 2.0 `monitorAction()` for server actions and `track()` for business events ([server metrics](server-metrics.md)). Caching headers, response size per route and server health are collected without code.
 
 **How the pieces fit.** The browser loads the script from `/api/web-monitor/monitor.js` and sends batches to `/api/web-monitor/ingest`, both on your own domain. A route handler forwards them to the monitor and adds the ingest key, so the key never appears in page source and your Content-Security-Policy needs only `'self'`. On the server, `instrumentation.ts` starts a background sender and registers an OpenTelemetry tracer. Next.js then records a span for every request, render step and `fetch`, and the kit sends them to the monitor in batches. Request and render errors are reported through `onRequestError` with their route pattern and trace id.
 
@@ -217,7 +217,7 @@ curl -X POST "https://web-monitor-iota.vercel.app/api/ingest" \
 | Browser data arrives, server data does not | Server environment variables are missing at runtime (see Amplify in §2.1), or `instrumentation.ts` is not next to `app/` (the project root, or `src/` when the app uses one) |
 | CSP errors in the browser console | The script or endpoint is not on your own domain; use the forwarding setup or add the monitor URL to the CSP |
 | Monitor returns `503` | The monitor's `INGEST_KEY`, `DASHBOARD_PASSWORD` or `MONGODB_URI` is not set, or MongoDB is unreachable |
-| Traces page stays empty | The OpenTelemetry packages are not installed, `startTracing()` is not called in `register()`, or `WEB_MONITOR_TRACE_SAMPLE_RATE` is `0`. Tracing never runs during `next build` |
+| Traces page stays empty | Open `/api/web-monitor/status` on the site. `configured: false`: `WEB_MONITOR_URL` is not set for the server at runtime. `tracing: false`: `register()` is not exported from `instrumentation.ts`, or the OpenTelemetry packages are missing. `lastSend.status` 401 or 503: the key does not match, or the monitor has no `INGEST_KEY`. `sends: 0` on a serverless host: set `WEB_MONITOR_FLUSH=request` if it was not detected. Also check that `WEB_MONITOR_TRACE_SAMPLE_RATE` is not `0`; tracing never runs during `next build` |
 | Logs page stays empty | `startWebMonitor()` is not called in `register()`, or the log is written in the Edge runtime (only the Node.js runtime sends logs) |
 | A log line has no **Open the request trace** link | Tracing is off, the request was not sampled, or the line was written outside a request (at startup or in a timer) |
 | A trace shows the request but no upstream calls | The calls don't use `fetch` (for example axios or the `http` module) and aren't wrapped in `traceUpstream()`, or they run outside the request (for example in a background job) |

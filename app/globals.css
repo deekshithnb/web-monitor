@@ -890,7 +890,8 @@ button.link-button {
 .devices,
 .traffic,
 .diagnosis,
-.home-numbers {
+.home-numbers,
+.palette {
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
@@ -929,7 +930,8 @@ button.link-button {
   .devices,
   .traffic,
   .diagnosis,
-  .home-numbers {
+  .home-numbers,
+  .palette {
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -1433,16 +1435,7 @@ a.panel-stat:hover {
   padding-bottom: 8px;
 }
 
-.side-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.side-brand .logo {
+.side-toggle .logo {
   flex: none;
 }
 
@@ -1514,9 +1507,18 @@ a.panel-stat:hover {
   cursor: pointer;
 }
 
+/* The brand as the menu toggle: logo alone on the rail, logo and name expanded. */
 .side-toggle {
-  width: auto;
-  flex: none;
+  gap: 10px;
+  padding: 0 8px;
+  min-width: 0;
+}
+
+.sidebar .side-toggle,
+.sidebar .side-toggle:hover {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
 }
 
 /* Beats the global submit-button style for Sign out. */
@@ -1582,7 +1584,7 @@ a.panel-stat:hover {
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
 }
 
-.sidebar.collapsed:not(.mobile-open) :is(.side-brand, .side-label) {
+.sidebar.collapsed:not(.mobile-open) :is(.side-brand-name, .side-label) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1606,7 +1608,7 @@ a.panel-stat:hover {
     --side-w: 56px;
   }
 
-  .sidebar:not(.mobile-open) :is(.side-brand, .side-label) {
+  .sidebar:not(.mobile-open) :is(.side-brand-name, .side-label) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2228,4 +2230,111 @@ h2:has(> .csv-button) {
 .time-note {
   margin: 8px 0 0;
   font-size: 12px;
+}
+
+/* Requests: Next.js data cache */
+
+.cache-section .meter .cache-hit { background: var(--good); }
+.cache-section .meter .cache-miss { background: var(--warn); }
+.cache-section .meter .cache-skip { background: var(--poor); }
+
+.cache-why {
+  margin-top: 12px;
+}
+
+.cache-reasons {
+  margin: 6px 0 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.cache-advice {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+}
+
+/* Back to the list, above a detail page */
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 5px 12px 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  background: var(--code-bg);
+}
+
+.back-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.back-link svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Server, Actions, Events (package 2.0 server metrics) */
+
+.spark {
+  display: block;
+  width: 90px;
+  height: 20px;
+}
+
+.spark polyline {
+  fill: none;
+  stroke: var(--c, var(--accent));
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.spark-cell {
+  width: 100px;
+}
+
+.code-block {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.health-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.section-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.caching-insights {
+  margin-bottom: 14px;
 }

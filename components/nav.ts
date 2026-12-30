@@ -12,6 +12,9 @@ export const NAV = [
   { href: "/devices", label: "Devices", icon: "devices" },
   { href: "/traffic", label: "Traffic", icon: "traffic" },
   { href: "/requests", label: "Requests", icon: "requests" },
+  { href: "/server", label: "Server", icon: "server" },
+  { href: "/actions", label: "Actions", icon: "actions" },
+  { href: "/events", label: "Events", icon: "events" },
   { href: "/alerts", label: "Alerts", icon: "alerts" },
   { href: "/activity", label: "Activity", icon: "activity" },
 ] as const;

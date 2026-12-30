@@ -16,8 +16,19 @@ export async function register() {
   // Edge runtime or the browser bundle.
   const { startWebMonitor } = await import("./lib/web-monitor/server");
   if (!startWebMonitor()) return;
-  const { startTracing } = await import("./lib/web-monitor/tracing");
-  startTracing();
+  // Each part starts on its own, so one failing (a missing module, an odd
+  // runtime) never stops the others or the site.
+  for (const start of [
+    async () => (await import("./lib/web-monitor/health")).startHealth(),
+    async () => (await import("./lib/web-monitor/tracing")).startTracing(),
+    async () => (await import("./lib/web-monitor/responses")).startResponseMetrics(),
+  ]) {
+    try {
+      await start();
+    } catch (error) {
+      console.warn("Web Monitor: part of server monitoring could not start:", error instanceof Error ? error.message : error);
+    }
+  }
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {

@@ -212,6 +212,6 @@ describe("built package", () => {
     expect(typeof instrumentation.register).toBe("function");
     expect(typeof instrumentation.onRequestError).toBe("function");
     const server = await import(join(PKG, "dist/server.js"));
-    expect(Object.keys(server).sort()).toEqual(["currentTraceparent", "log", "recordServerError", "traceUpstream"]);
+    expect(Object.keys(server).sort()).toEqual(["currentTraceparent", "defineEvents", "log", "monitorAction", "recordServerError", "traceUpstream", "track"]);
   }, 120_000);
 });

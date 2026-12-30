@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { Diagnosis } from "@/components/Diagnosis";
 import { FilterBar } from "@/components/FilterBar";
-import { BarChart, FactCard, Header, StorageError, Table } from "@/components/ui";
+import { RouteCachingSection } from "@/components/RouteCaching";
+import { BackLink, BarChart, FactCard, Header, StorageError, Table } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
 import { diagnose } from "@/lib/diagnosis";
@@ -13,6 +13,7 @@ import {
   type PerformanceParams,
   type RoutePerformance,
 } from "@/lib/performance";
+import { getRouteCaching, type RouteCaching } from "@/lib/route-caching";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Route performance" };
@@ -31,10 +32,11 @@ export default async function RoutePerformancePage({
   const p = parsePerformanceParams(await searchParams);
   const route = p.route ?? "/";
   let data: RoutePerformance | null = null;
+  let caching: RouteCaching | null = null;
   let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, options] = await Promise.all([getRoutePerformance({ ...p, route }), listFilterOptions()]);
+    [data, options, caching] = await Promise.all([getRoutePerformance({ ...p, route }), listFilterOptions(), getRouteCaching(p.filters, route)]);
   } catch (err) {
     console.error("Failed to load route performance:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -43,17 +45,15 @@ export default async function RoutePerformancePage({
   return (
     <div className="shell">
       <Header current="/performance" />
-      <p>
-        <Link href={performanceHref(p, { route: "" })}>← All routes</Link>
-      </p>
+      <BackLink href={performanceHref(p, { route: "" })}>All routes</BackLink>
       <h2 className="issue-heading">{route}</h2>
       <FilterBar filters={p.filters} options={options} hidden={{ route, vital: p.vital, sort: p.sort }} />
-      {data ? <RouteBody data={data} p={{ ...p, route }} /> : <StorageError message={loadError} />}
+      {data ? <RouteBody data={data} p={{ ...p, route }} caching={caching} /> : <StorageError message={loadError} />}
     </div>
   );
 }
 
-function RouteBody({ data, p }: { data: RoutePerformance; p: PerformanceParams }) {
+function RouteBody({ data, p, caching }: { data: RoutePerformance; p: PerformanceParams; caching: RouteCaching | null }) {
   const range = p.filters.range;
   return (
     <>
@@ -72,6 +72,8 @@ function RouteBody({ data, p }: { data: RoutePerformance; p: PerformanceParams }
         scope="this page"
         issues={diagnose({ summary: data.summary, breakdown: data.breakdown, longTasks: data.longTasks, views: data.views, files: data.files })}
       />
+
+      {caching ? <RouteCachingSection data={caching} title="Caching and page size for this page" /> : null}
 
       <div className="two-col">
         <section className="card">

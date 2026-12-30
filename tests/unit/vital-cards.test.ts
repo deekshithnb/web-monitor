@@ -23,3 +23,11 @@ describe("vital cards", () => {
     expect(renderToStaticMarkup(createElement(Stat, { label: "Page views", value: "98" }))).not.toContain("title=");
   });
 });
+
+describe("back button", () => {
+  it("is a pill link with an arrow and the list's name", async () => {
+    const { BackLink } = await import("@/components/ui");
+    const html = renderToStaticMarkup(createElement(BackLink, { href: "/requests?range=7d", children: "All calls" }));
+    expect(html).toMatch(/^<a class="back-link" href="\/requests\?range=7d"><svg viewBox="0 0 24 24" aria-hidden="true">.*<\/svg>All calls<\/a>$/);
+  });
+});

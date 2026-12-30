@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Delta } from "@/components/ReleaseDelta";
 import { Time } from "@/components/TimeProvider";
-import { FactCard, Header, StorageError, Table } from "@/components/ui";
+import { BackLink, FactCard, Header, StorageError, Table } from "@/components/ui";
 import { liveAt } from "@/lib/deploys";
 import { firstParam } from "@/lib/filters";
 import { formatCount } from "@/lib/format";
@@ -37,9 +37,7 @@ export default async function ReleaseDetailPage({
   return (
     <div className="shell">
       <Header current="/releases" />
-      <p>
-        <Link href={`/releases${env ? `?env=${encodeURIComponent(env)}` : ""}`}>← All releases</Link>
-      </p>
+      <BackLink href={`/releases${env ? `?env=${encodeURIComponent(env)}` : ""}`}>All releases</BackLink>
       {detail ? <ReleaseView d={detail} /> : <StorageError message={loadError} />}
     </div>
   );

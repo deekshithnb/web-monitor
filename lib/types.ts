@@ -121,7 +121,15 @@ export type SourceMapDoc = {
 
 // Alerts (docs/toolkit T6)
 
-export type AlertKind = "new_issue" | "reopened_issue" | "error_spike" | "vital_regression" | "upstream_failing" | "bad_release";
+export type AlertKind =
+  | "new_issue"
+  | "reopened_issue"
+  | "error_spike"
+  | "vital_regression"
+  | "upstream_failing"
+  | "bad_release"
+  | "action_failing"
+  | "event_absent";
 
 export type AlertRuleDoc = {
   name: string;
@@ -152,6 +160,10 @@ export type AlertRuleDoc = {
     minNewIssues?: number;
     /** Bad release: only releases that went live within this many hours. */
     windowHours?: number;
+    /** Action failing: one server action by name; empty = every action. */
+    actionName?: string;
+    /** Event missing: the business event that must keep arriving, e.g. order_placed. */
+    eventName?: string;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -235,3 +247,61 @@ export type AuditDoc = {
 
 /** Run lock and last run ("run"), and last alert per rule and subject ("<ruleId>:<key>"). */
 export type AlertStateDoc = { _id: string; lockedUntil?: Date; lastRunAt?: Date; lastFiredAt?: Date };
+
+/** Server metrics kept as rollups (lib/rollups.ts). */
+export type RollupKind = "route" | "action" | "event" | "health";
+
+/**
+ * One rollup bucket: counts, sums and histograms for one kind, bucket size,
+ * time bucket, app, environment and name. Fields beyond the common ones
+ * depend on the kind (see lib/rollups.ts updateFor). Expires at `expireAt`.
+ */
+export type RollupDoc = {
+  _id: string;
+  kind: RollupKind;
+  gran: "5m" | "1h" | "1d";
+  t: Date;
+  app: string;
+  env: string;
+  name: string;
+  variant?: string;
+  n: number;
+  expireAt: Date;
+  [field: string]: unknown;
+};
+
+/** One server health sample, kept raw for a week (per-instance charts, leak checks). */
+export type HealthSampleDoc = {
+  ts: Date;
+  app: string;
+  env: string;
+  /** Random id of the server instance (process). */
+  inst: string;
+  start: Date;
+  cold: boolean;
+  up: number;
+  rss: number;
+  heap?: number;
+  heapTotal?: number;
+  eld50?: number;
+  eld99?: number;
+  eldMax?: number;
+  /** Share of the machine's CPU since the previous sample (0–1). */
+  cpu?: number;
+  /** The package's own drop counts since the previous sample, by reason. */
+  drop?: Record<string, number>;
+  queued?: number;
+  sendMs?: number;
+  bytes?: number;
+  sampleRate?: number;
+};
+
+/** A name seen for a limit scope (routes, actions, events, reasons, properties, values); `prefix` is "app|env". */
+export type CatalogDoc = { _id: string; prefix: string; scope: string; v: string; lastSeen: Date };
+
+/**
+ * A batch id claimed before its writes ("pending") and marked "done" after,
+ * so a retried batch is applied once even when the retry arrives while the
+ * first copy is still being written.
+ */
+export type IngestBatchDoc = { _id: string; at: Date; state: "pending" | "done" };

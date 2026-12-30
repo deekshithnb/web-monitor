@@ -106,6 +106,8 @@ Not required, but set them in every production copy.
 | `MONITOR_URL` | — | The dashboard's public address, e.g. `https://monitor.example.com` | Alert messages link to the dashboard. Without it, alerts sent by the timer have no link |
 | `MONITOR_NAME` | `Sightglass` | Name in the sidebar, browser tab and sign-in page, e.g. `Shop Monitor` | Tells copies for different projects apart |
 | `DASHBOARD_VIEWER_PASSWORD` | — | Read-only sign-in: sees every page, cannot resolve issues or change alerts | Share the dashboard without sharing admin rights. Changing either password signs everyone out |
+| `MONITOR_FEATURES_OFF` | (none) | Server metric intake to skip: any of `routes,health,actions,events` ([docs/server-metrics.md](docs/server-metrics.md)) | A kill switch per feature, without redeploying sites |
+| `ROLLUP_DAYS_5M` / `_1H` / `_1D` | `2` / `35` / `400` | How long server metric rollups are kept per bucket size | Shorter for less storage |
 | `RETENTION_DAYS` | `14` | Days events, errors, traces and logs are kept; older data is deleted automatically. Issues are kept | Match it to your storage size and how far back you look |
 | `STORAGE_LIMIT_MB` | — | Your MongoDB plan's storage size, e.g. `512` | The Overview shows how full storage is |
 | `SOURCEMAP_KEY` | — | Key build pipelines use to upload source maps | Readable browser stack traces ([Step 3](#step-3-readable-stack-traces-source-maps)). Without it, uploads answer `503` |
@@ -165,6 +167,10 @@ These go on the **site** you connect, not on the monitor ([Integrate a Site](#in
 | `WEB_MONITOR_RELEASE` | Good to have | Release, e.g. the commit hash; needed for the release filter and source maps. On Vercel it defaults to the deployed commit |
 | `WEB_MONITOR_TRACE_SAMPLE_RATE` | No (`1`) | Share of server requests traced, `0`–`1`, for busy sites |
 | `WEB_MONITOR_CAPTURE_CONSOLE` | No (`true`) | `false` = don't send server `console.warn` / `console.error` |
+| `WEB_MONITOR_ROUTE_METRICS` / `_SERVER_HEALTH` / `_ACTIONS` / `_EVENTS` | No (`true`) | `false` turns that package 2.0 feature off ([docs/server-metrics.md](docs/server-metrics.md)) |
+| `WEB_MONITOR_FLUSH` | No (detected) | When server data is sent: `request` sends each request's spans, errors and logs as it ends, which serverless hosts (AWS Lambda and Amplify, Vercel, Netlify; detected automatically) need because they freeze the server after the response; `interval` sends every 2 seconds |
+
+To check a deployed site, open `/api/web-monitor/status` on it: it says whether monitoring and tracing run, how server data is sent, whether the host keeps the function alive for the send, and the monitor's answer to the last send (for example `202`, or `401` for a key that does not match `INGEST_KEY`). Settings are shown only as set or not set.
 
 **Node.js kit:**
 
@@ -219,10 +225,13 @@ Tables on Issues, Performance, Requests, Traces, Devices and Traffic have a **CS
 | `/traffic` | Where visits come from: Direct, Search, Social, Email, Paid and Other sites with their share and a chart over time, the top sources, campaigns (from `utm_*` tags) and landing pages, and countries with visits, page views, load time, LCP and errors. A visit is the first page view of a page load that did not come from the site itself. Live now on the Overview also lists visitors by country | Yes |
 | `/devices` | Mobile, tablet and desktop share of page views and visits (full page loads that start a visit), page views by device over time, load time and every vital's p75 per device, and browsers, browser versions, operating systems and OS versions with their load time, LCP and errors; a device filter narrows the browser and OS tables. **Live by device** at the top: visitors on the site now per device and the last 15 minutes of page views, load time, LCP, INP, CLS and errors, updated every 30 seconds | Yes |
 | `/performance/route?route=<path>` | One route: page load time and DOMContentLoaded p75, vitals, page views over time, long tasks, the elements behind LCP / INP / CLS, its slowest browser requests, and **What's slowing this page down** with causes and fixes for that page, including render-blocking files | Yes |
-| `/requests` | Calls the site's server makes to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate. Every server-side `fetch` Next.js traces is listed as `METHOD host/path` (ids in the path grouped as `:id`) without code changes; calls wrapped in `traceUpstream()` keep their own name and are counted once | Yes |
+| `/requests` | Calls the site's server makes to other services, grouped by name: count, failure rate, p75 and p95; sort by calls, p95 or failure rate. Every server-side `fetch` Next.js traces is listed as `METHOD host/path` (ids in the path grouped as `:id`) without code changes; calls wrapped in `traceUpstream()` keep their own name and are counted once. **Served from cache** shows the share of server fetch calls Next.js answered from its data cache (overall and per call); a call's page splits them into served from the cache, cache empty or expired, and caching off, explains each Next.js cache reason in plain words and suggests what to change when most calls skip or miss the cache | Yes |
 | `/requests/call?name=<name>` | One call: duration percentiles, calls and p95 over time, failure reasons, slowest and failed calls with their traces | Yes |
 | `/releases` | Every release compared with the one before it (browser errors per page view, new issues, vitals), marked Worse / Normal / Better / Too early; each release opens with its deploy details, new issues and issues that got worse ([docs/deploys.md](docs/deploys.md)) | Yes |
-| `/alerts` | Alert rules, channels (Slack, email, webhook) with a test button, and the alert history | Yes |
+| `/server` | Server health (package 2.0): whether slowness comes from our server, the backend services or cold starts; instances, memory, event-loop delay, CPU and cold starts with charts; a memory leak check; and the monitoring's own drops and intake ([docs/server-metrics.md](docs/server-metrics.md)) | Yes |
+| `/actions` | Server actions wrapped in `monitorAction()`: calls, failure rate (handled failures and errors), typical and slowest-5% time, top failure reasons, trend | Yes |
+| `/events` | Business events from `track()`: counts against the previous period, totals of number properties, common values, conversion between two chosen events, with errors and deploys on the same chart | Yes |
+| `/alerts` | Alert rules (including **Server action failing** and **Event missing**), channels (Slack, email, webhook) with a test button, and the alert history | Yes |
 | `/login` | Password form | No |
 | `POST /api/ingest` (also `/ingest`) | Receives telemetry | Ingest key |
 | `GET /api/live` | Live visitor count for the home page (`?env=`) | Yes |

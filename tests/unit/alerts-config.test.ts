@@ -24,7 +24,8 @@ describe("alert rules", () => {
   it("recommends one rule per kind for the chosen environment and channels", () => {
     const channel = new ObjectId();
     const rules = recommendedRules("production", [channel]);
-    expect(rules.map((r) => r.kind).sort()).toEqual([...KIND_LIST].sort());
+    // Server action and event rules need the site's own names, so they are added by hand.
+    expect(rules.map((r) => r.kind).sort()).toEqual(KIND_LIST.filter((k) => k !== "action_failing" && k !== "event_absent").sort());
     for (const r of rules) {
       expect(r.env).toBe("production");
       expect(r.channelIds).toEqual([channel]);

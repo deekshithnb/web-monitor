@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CsvButton } from "@/components/CsvButton";
 import { Diagnosis } from "@/components/Diagnosis";
 import { FilterBar } from "@/components/FilterBar";
+import { RouteCachingSection } from "@/components/RouteCaching";
 import { BarChart, FactCard, Header, StorageError } from "@/components/ui";
 import { performanceHref, VitalCards, vitalHint, VitalValue } from "@/components/vitals";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
@@ -9,6 +10,7 @@ import { diagnose } from "@/lib/diagnosis";
 import { formatBucket, formatCount, formatMs, formatVital } from "@/lib/format";
 import { VITAL_NAMES } from "@/lib/insights";
 import { getPerformance, parsePerformanceParams, SORT_OPTIONS, type Performance, type PerformanceParams } from "@/lib/performance";
+import { getRouteCaching, type RouteCaching } from "@/lib/route-caching";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Performance" };
@@ -20,10 +22,11 @@ export default async function PerformancePage({
 }) {
   const p = { ...parsePerformanceParams(await searchParams), route: undefined };
   let data: Performance | null = null;
+  let caching: RouteCaching | null = null;
   let options: FilterOptions = NO_FILTER_OPTIONS;
   let loadError: string | null = null;
   try {
-    [data, options] = await Promise.all([getPerformance(p), listFilterOptions()]);
+    [data, options, caching] = await Promise.all([getPerformance(p), listFilterOptions(), getRouteCaching(p.filters)]);
   } catch (err) {
     console.error("Failed to load performance:", err);
     loadError = err instanceof Error ? err.message : String(err);
@@ -44,12 +47,12 @@ export default async function PerformancePage({
           </select>
         </label>
       </FilterBar>
-      {data ? <PerformanceBody data={data} p={p} /> : <StorageError message={loadError} />}
+      {data ? <PerformanceBody data={data} p={p} caching={caching} /> : <StorageError message={loadError} />}
     </div>
   );
 }
 
-function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams }) {
+function PerformanceBody({ data, p, caching }: { data: Performance; p: PerformanceParams; caching: RouteCaching | null }) {
   return (
     <>
       <VitalCards summary={data.summary} selected={p.vital} hrefFor={(vital) => performanceHref(p, { vital })} />
@@ -63,6 +66,8 @@ function PerformanceBody({ data, p }: { data: Performance; p: PerformanceParams 
           views: data.routes.reduce((a, r) => a + r.views, 0),
         })}
       />
+
+      {caching ? <RouteCachingSection data={caching} /> : null}
 
       <section className="grid" aria-label="Page load">
         <FactCard label="Page load p75" value={formatMs(data.load.p75)} />

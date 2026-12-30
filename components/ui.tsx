@@ -14,6 +14,18 @@ export function Header({ current, title }: { current: NavHref; title?: string })
   );
 }
 
+/** The way back from a detail page to its list, as a quiet pill button above the content. */
+export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="back-link">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </svg>
+      {children}
+    </Link>
+  );
+}
+
 export function Stat({
   label,
   value,

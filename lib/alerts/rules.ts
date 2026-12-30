@@ -30,6 +30,14 @@ export const KINDS: Record<AlertKind, { label: string; description: string }> = 
     label: "Bad release",
     description: "A new release has a much higher error rate than the one before it, or brings many new issues.",
   },
+  action_failing: {
+    label: "Server action failing",
+    description: "A server action (monitorAction) fails more than a set share of its calls, e.g. add to cart.",
+  },
+  event_absent: {
+    label: "Event missing",
+    description: "A business event (track) stops arriving, e.g. no orders in 30 minutes.",
+  },
 };
 
 export const KIND_LIST = Object.keys(KINDS) as AlertKind[];
@@ -43,6 +51,8 @@ export const DEFAULT_PARAMS: Record<AlertKind, Params> = {
   vital_regression: { vital: "LCP", windowMinutes: 30, minSamples: 20, threshold: THRESHOLDS.LCP[1] },
   upstream_failing: { windowMinutes: 10, minCalls: 10, failurePercent: 20 },
   bad_release: { ...RELEASE_DEFAULTS },
+  action_failing: { windowMinutes: 15, minCalls: 10, failurePercent: 5 },
+  event_absent: { eventName: "order_placed", windowMinutes: 30 },
 };
 
 const DEFAULT_COOLDOWN: Record<AlertKind, number> = {
@@ -55,6 +65,9 @@ const DEFAULT_COOLDOWN: Record<AlertKind, number> = {
   upstream_failing: 30,
   // One alert per release; the key is the release, so a day covers it.
   bad_release: 1440,
+  action_failing: 30,
+  // Once an hour while the event stays missing.
+  event_absent: 60,
 };
 
 export function newRule(kind: AlertKind, overrides: Partial<AlertRuleDoc> = {}): AlertRuleDoc {
@@ -105,6 +118,10 @@ export function describeRule(rule: Pick<AlertRuleDoc, "kind" | "params" | "sourc
       return `${p.callName ? `“${p.callName}”` : "Any upstream call"} fails ${p.failurePercent}%+ of ${p.minCalls}+ calls in ${p.windowMinutes} min`;
     case "bad_release":
       return `A release from the last ${p.windowHours} h has ${p.factor}× the previous error rate (and ${p.minRatePercent}%+), after ${p.minSessions}+ page views${p.minNewIssues ? `, or ${p.minNewIssues}+ new issues` : ""}`;
+    case "action_failing":
+      return `${p.actionName ? `Server action “${p.actionName}”` : "Any server action"} fails ${p.failurePercent}%+ of ${p.minCalls}+ calls in ${p.windowMinutes} min`;
+    case "event_absent":
+      return `No “${p.eventName}” events in ${p.windowMinutes} min (only when it arrived in the past week)`;
   }
 }
 
@@ -160,6 +177,17 @@ export function parseRuleForm(form: FormData): RuleFormResult {
         minNewIssues: intField(form, "minNewIssues", "New issues", 0, 10_000),
         windowHours: intField(form, "windowHours", "Time window", 1, 720),
       };
+    } else if (kind === "action_failing") {
+      params = {
+        windowMinutes: intField(form, "windowMinutes", "Time window", 5, 1440),
+        minCalls: intField(form, "minCalls", "Minimum calls", 1, 1_000_000),
+        failurePercent: intField(form, "failurePercent", "Failure share", 1, 100),
+        actionName: String(form.get("actionName") ?? "").trim().slice(0, 64) || undefined,
+      };
+    } else if (kind === "event_absent") {
+      const eventName = String(form.get("eventName") ?? "").trim();
+      if (!/^[a-z][a-z0-9_]{1,47}$/.test(eventName)) throw new Error("Event name must be like order_placed (lower case, numbers and _)");
+      params = { eventName, windowMinutes: intField(form, "windowMinutes", "Time window", 10, 1440) };
     } else if (kind === "upstream_failing") {
       params = {
         windowMinutes: intField(form, "windowMinutes", "Time window", 1, 1440),
