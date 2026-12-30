@@ -6,7 +6,21 @@ import { getStore } from "./db";
 // most every 30 seconds per outcome, so refused requests (which anyone can
 // send) never cost a database write each.
 
-export const INGEST_OUTCOMES = ["accepted-site", "accepted-direct", "no-key", "wrong-key", "too-large", "bad-json"] as const;
+export const INGEST_OUTCOMES = [
+  "accepted-site",
+  "accepted-direct",
+  "no-key",
+  "wrong-key",
+  "too-large",
+  "bad-json",
+  // Package 2.0+ server metrics: a retried batch already applied, names
+  // folded into "(other)" by the per-project limits, unusable items, and
+  // items for a feature turned off with MONITOR_FEATURES_OFF.
+  "duplicate-batch",
+  "limited-names",
+  "invalid-items",
+  "feature-off",
+] as const;
 export type IngestOutcome = (typeof INGEST_OUTCOMES)[number];
 
 export type IngestStatusDoc = { _id: IngestOutcome; count: number; lastAt: Date };
@@ -17,10 +31,11 @@ const pending = new Map<IngestOutcome, { count: number; lastAt: Date }>();
 const lastFlush = new Map<IngestOutcome, number>();
 const writing = new Set<Promise<void>>();
 
-/** Counts one ingest answer; writes the outcome's pending count when its last write is old enough. */
-export function noteIngest(outcome: IngestOutcome, now = new Date()) {
+/** Counts an ingest answer (or `by` items); writes the outcome's pending count when its last write is old enough. */
+export function noteIngest(outcome: IngestOutcome, now = new Date(), by = 1) {
+  if (by <= 0) return;
   const p = pending.get(outcome) ?? { count: 0, lastAt: now };
-  p.count++;
+  p.count += by;
   p.lastAt = now;
   pending.set(outcome, p);
   if (now.getTime() - (lastFlush.get(outcome) ?? 0) < FLUSH_MS) return;

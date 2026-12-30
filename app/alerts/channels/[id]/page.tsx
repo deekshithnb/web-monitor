@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
-import { Header } from "@/components/ui";
+import { BackLink, Header } from "@/components/ui";
 import { CHANNEL_TYPES, channelTarget, getChannel, parseId } from "@/lib/alerts/store";
 import { firstParam } from "@/lib/filters";
 import { canEdit } from "@/lib/session";
@@ -44,9 +44,7 @@ export default async function ChannelPage({
   return (
     <div className="shell">
       <Header current="/alerts" />
-      <p>
-        <Link href="/alerts">← Alerts</Link>
-      </p>
+      <BackLink href="/alerts">Alerts</BackLink>
       <Notice error={firstParam(sp.error)} />
       <ChannelForm readOnly={!editable} id={objectId?.toHexString()} type={type} channel={existing} />
     </div>

@@ -45,7 +45,74 @@ export async function evaluateRule(rule: AlertRuleDoc, since: Date, now: Date): 
       return upstreamFailing(rule, now);
     case "bad_release":
       return badRelease(rule, now);
+    case "action_failing":
+      return actionFailing(rule, now);
+    case "event_absent":
+      return eventAbsent(rule, now);
   }
+}
+
+// Server actions and business events are read from their 5-minute rollups;
+// the window is rounded down to whole buckets.
+const bucketFloor = (t: number, ms: number) => new Date(Math.floor(t / ms) * ms);
+
+async function actionFailing(rule: AlertRuleDoc, now: Date): Promise<Trigger[]> {
+  const s = await getStore();
+  const { windowMinutes = 15, minCalls = 10, failurePercent = 5, actionName } = rule.params;
+  const rows = await s.rollups
+    .aggregate<{ _id: string; calls: number; failures: number }>([
+      {
+        $match: {
+          kind: "action",
+          gran: "5m",
+          t: { $gte: bucketFloor(now.getTime() - windowMinutes * 60_000, 300_000), $lte: now },
+          ...envMatch(rule),
+          ...(actionName ? { name: actionName } : {}),
+        },
+      },
+      { $group: { _id: "$name", calls: { $sum: "$n" }, failures: { $sum: { $add: [{ $ifNull: ["$fail", 0] }, { $ifNull: ["$err", 0] }] } } } },
+    ])
+    .toArray();
+  return rows
+    .filter((r) => r.calls >= minCalls && (r.failures / r.calls) * 100 >= failurePercent)
+    .sort((a, b) => b.failures / b.calls - a.failures / a.calls)
+    .slice(0, 5)
+    .map((r) => ({
+      key: `action:${r._id}`,
+      title: `Server action failing: ${r._id}`,
+      lines: [`${r.failures} of ${r.calls} calls failed (${Math.round((r.failures / r.calls) * 100)}%) in the last ${windowMinutes} min${rule.env !== "all" ? ` (${rule.env})` : ""}.`],
+      path: `/actions?${rangeQuery(rule)}`,
+    }));
+}
+
+/** Fires when the event has arrived in the past week but not in the window, so unused events never alert. */
+async function eventAbsent(rule: AlertRuleDoc, now: Date): Promise<Trigger[]> {
+  const s = await getStore();
+  const { windowMinutes = 30, eventName } = rule.params;
+  if (!eventName) return [];
+  const match = { kind: "event" as const, name: eventName, ...envMatch(rule) };
+  const [recent, week] = await Promise.all([
+    s.rollups.countDocuments({ ...match, gran: "5m", t: { $gte: bucketFloor(now.getTime() - windowMinutes * 60_000, 300_000), $lte: now } }),
+    s.rollups
+      .aggregate<{ n: number }>([
+        { $match: { ...match, gran: "1h", t: { $gte: new Date(now.getTime() - 7 * 86400_000), $lte: now } } },
+        { $group: { _id: null, n: { $sum: "$n" } } },
+      ])
+      .toArray(),
+  ]);
+  const weekly = week[0]?.n ?? 0;
+  if (recent > 0 || weekly === 0) return [];
+  return [
+    {
+      key: `event-absent:${eventName}`,
+      title: `No ${eventName} events in the last ${windowMinutes} min`,
+      lines: [
+        `About ${Math.max(1, Math.round(weekly / (7 * 24)))} per hour arrived over the past week${rule.env !== "all" ? ` (${rule.env})` : ""}.`,
+        "Check checkout, payments and recent deploys.",
+      ],
+      path: `/events?${rangeQuery(rule)}`,
+    },
+  ];
 }
 
 /**

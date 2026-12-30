@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Notice } from "@/components/Notice";
-import { Header } from "@/components/ui";
+import { BackLink, Header } from "@/components/ui";
 import { DEFAULT_PARAMS, KIND_LIST, KINDS, newRule } from "@/lib/alerts/rules";
 import { CHANNEL_TYPES, getRule, listChannels, parseId } from "@/lib/alerts/store";
 import { listFilterOptions } from "@/lib/db";
@@ -42,9 +42,7 @@ export default async function RulePage({
   return (
     <div className="shell">
       <Header current="/alerts" />
-      <p>
-        <Link href="/alerts">← Alerts</Link>
-      </p>
+      <BackLink href="/alerts">Alerts</BackLink>
       <Notice error={firstParam(sp.error)} />
       {kind ? (
         <RuleForm
@@ -223,6 +221,32 @@ function RuleForm({
                 <NumberField name="failurePercent" label="Failing share (%)" value={p.failurePercent} />
               </div>
             </>
+          ) : null}
+
+          {rule.kind === "action_failing" ? (
+            <>
+              <label className="field">
+                <span>Action name</span>
+                <input name="actionName" defaultValue={p.actionName ?? ""} placeholder="Any action" maxLength={64} />
+                <span className="field-hint">As passed to monitorAction(), e.g. “addToCart”. Empty = every action.</span>
+              </label>
+              <div className="field-row">
+                <NumberField name="windowMinutes" label="Time window (minutes)" value={p.windowMinutes} min={5} hint="Rounded to 5-minute steps" />
+                <NumberField name="minCalls" label="At least this many calls" value={p.minCalls} />
+                <NumberField name="failurePercent" label="Failing share (%)" value={p.failurePercent} hint="Handled failures and thrown errors" />
+              </div>
+            </>
+          ) : null}
+
+          {rule.kind === "event_absent" ? (
+            <div className="field-row">
+              <label className="field">
+                <span>Event name</span>
+                <input name="eventName" defaultValue={p.eventName ?? ""} placeholder="order_placed" maxLength={48} required pattern="[a-z][a-z0-9_]{1,47}" />
+                <span className="field-hint">As passed to track(). Alerts only if the event arrived in the past week.</span>
+              </label>
+              <NumberField name="windowMinutes" label="Alert after this many minutes without one" value={p.windowMinutes} min={10} />
+            </div>
           ) : null}
 
           <NumberField

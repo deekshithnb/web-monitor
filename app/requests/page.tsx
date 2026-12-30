@@ -63,6 +63,12 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
         />
         <Stat label="Duration p75" value={formatMs(total.p75)} sub={`median ${formatMs(total.p50)}`} />
         <Stat label="Duration p95" value={formatMs(total.p95)} sub={`slowest ${formatMs(total.maxMs)}`} />
+        <Stat
+          label="Served from cache"
+          title="Server fetch calls Next.js answered from its data cache instead of calling the service"
+          value={total.cache.hitRate === null ? "—" : formatPercent(total.cache.hitRate)}
+          sub={total.cache.measured ? `${formatCount(total.cache.hit)} of ${formatCount(total.cache.measured)} fetch calls` : "No cache information yet"}
+        />
       </section>
 
       <section className="card section">
@@ -71,8 +77,8 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
           <BarChart buckets={data.chart} label="Upstream calls over time" formatBucket={formatBucket(p.filters.range)} />
         ) : (
           <p className="empty">
-            No upstream calls in this time range. They appear once the site wraps its calls in traceUpstream() (see the
-            integration guide).
+            No upstream calls in this time range. The site&apos;s server-side fetch calls appear here once its
+            instrumentation.ts sends traces; traceUpstream() can give a call a clearer name (see the integration guide).
           </p>
         )}
       </section>
@@ -92,6 +98,9 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
                   <th className="num">Failed</th>
                   <th className="num hide-narrow">p75</th>
                   <th className="num">p95</th>
+                  <th className="num hide-narrow" title="Share of calls Next.js answered from its data cache">
+                    From cache
+                  </th>
                   <th className="hide-narrow">Last call</th>
                 </tr>
               </thead>
@@ -110,6 +119,7 @@ function RequestsBody({ data, p }: { data: CallList; p: RequestParams }) {
                     </td>
                     <td className="num hide-narrow">{formatMs(c.p75)}</td>
                     <td className="num">{formatMs(c.p95)}</td>
+                    <td className="num hide-narrow">{c.cache.hitRate === null ? <span className="muted">—</span> : formatPercent(c.cache.hitRate)}</td>
                     <td className="nowrap muted hide-narrow">{c.lastSeen ? <Time at={c.lastSeen} /> : "—"}</td>
                   </tr>
                 ))}

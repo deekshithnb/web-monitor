@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { logout } from "@/app/login/actions";
 import type { Viewer } from "@/lib/auth";
 import { Logo } from "./Logo";
@@ -10,7 +10,8 @@ import { NAV, SIDEBAR_COOKIE } from "./nav";
 
 // Left navigation. Expanded it shows icons with labels; collapsed it is an
 // icon rail with a tooltip per item. On narrow screens it is always a rail,
-// and the toggle opens the full menu over the page instead.
+// and the toggle opens the full menu over the page instead. The toggle is the
+// brand itself: the logo on the rail, the logo and name when expanded.
 
 const ICONS: Record<string, React.ReactNode> = {
   overview: <path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" />,
@@ -28,6 +29,9 @@ const ICONS: Record<string, React.ReactNode> = {
     </>
   ),
   requests: <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />,
+  server: <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01" />,
+  actions: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  events: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   alerts: <path d="M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8M10 21a2 2 0 0 0 4 0" />,
   activity: (
     <>
@@ -35,7 +39,6 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M12 7v5l3 2" />
     </>
   ),
-  toggle: <path d="M3 4h18v16H3zM9 4v16M15 10l-2 2 2 2" />,
   signOut: <path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9" />,
 };
 
@@ -62,6 +65,15 @@ export function Sidebar({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // On narrow screens the menu is always a rail until opened, whatever the saved setting.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 759px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   if (pathname === "/login") return null;
 
   const toggle = () => {
@@ -71,22 +83,27 @@ export function Sidebar({
     document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; path=/; max-age=31536000; samesite=lax`;
   };
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
-  const expandedLabel = mobileOpen || !collapsed ? "Collapse menu" : "Expand menu";
+  const open = narrow ? mobileOpen : !collapsed;
+  const expandedLabel = open ? "Collapse menu" : "Expand menu";
 
   return (
     <>
       <aside className={`sidebar${collapsed ? " collapsed" : ""}${mobileOpen ? " mobile-open" : ""}`} aria-label="Main">
         <div className="side-top">
-          <button type="button" className="side-item side-toggle" onClick={toggle} aria-label={expandedLabel} aria-expanded={mobileOpen || !collapsed}>
-            <Icon name="toggle" />
+          <button
+            type="button"
+            className="side-item side-toggle"
+            onClick={toggle}
+            aria-label={`${name}, ${expandedLabel.toLowerCase()}`}
+            aria-expanded={open}
+            title={expandedLabel}
+          >
+            <Logo />
+            <span className="side-brand-name">{name}</span>
             <span className="side-tip" aria-hidden="true">
               {expandedLabel}
             </span>
           </button>
-          <span className="side-brand" title={name}>
-            <Logo />
-            <span className="side-brand-name">{name}</span>
-          </span>
         </div>
         <nav className="side-nav">
           {NAV.map((item) => (

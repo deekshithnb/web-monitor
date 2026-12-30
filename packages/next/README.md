@@ -128,6 +128,9 @@ All optional except the first two; put them in `.env.production` (or on the host
 | `WEB_MONITOR_RELEASE` | commit on Vercel, build ID elsewhere | Release name on the Releases page |
 | `WEB_MONITOR_TRACE_SAMPLE_RATE` | `1` | Share of server requests traced (0–1), for busy sites |
 | `WEB_MONITOR_CAPTURE_CONSOLE` | `true` | `false`: don't send server `console.warn` / `console.error` |
+| `WEB_MONITOR_FLUSH` | detected | `request`: send each request's data as it ends (needed on serverless hosts such as Amplify, Vercel and Netlify, which are detected automatically); `interval`: every 2 seconds |
+
+**Checking a deployment:** open `https://your-site/api/web-monitor/status`. It shows whether monitoring and tracing run on the server and the monitor's answer to the last send (`202` is good; `401` means `WEB_MONITOR_KEY` doesn't match the monitor's `INGEST_KEY`; `503` means the monitor has no `INGEST_KEY`), without showing any URL or key.
 
 ### Updating
 
@@ -163,6 +166,23 @@ const cart = await traceUpstream("Magento: get cart", url, async (report) => {
 ```
 
 `<WebMonitor />` takes `consent="required"` for sites with a cookie banner (call `window.WebMonitor.setConsent(true)` when the visitor accepts), plus `sampleRate`, `ignoreErrors`, `ignoreUrls`, `traceOrigins` and `nonce`. `<TraceMeta />` in a per-request page links that page's browser errors to the server request that rendered it.
+
+### Server actions and business events (2.0)
+
+```ts
+"use server";
+import { monitorAction, track } from "@deekshithnb/web-monitor/server";
+
+export const addToCart = monitorAction("addToCart", async (sku: string, qty: number) => {
+  // … unchanged; return { error: "Out of stock" } for a handled failure …
+});
+
+track("order_placed", { total: 64.99, items: 3, payment: "card" });
+```
+
+`monitorAction` records each call's duration and outcome and never reads arguments or results beyond that; `track` counts server-side events with safe properties only. Caching headers, response size per route and server health need no code at all. Details, privacy rules, switches and storage: [docs/server-metrics.md](../../docs/server-metrics.md).
+
+**Upgrading from 1.x:** no code change; `instrumentation.ts` and the route stay the same. Deploy the monitor before the 2.0 package so it understands the new items (older monitors ignore them safely).
 
 ## Deploys and source maps
 

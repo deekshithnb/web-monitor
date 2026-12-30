@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
+import { MongoServerError } from "mongodb";
 import { scrubText, scrubValue, stripQuery, stripUrlQueries } from "./scrub";
 import { getStore } from "./db";
 import { recordReleasesSeen } from "./deploys";
 import { countryCode } from "./geo";
 import { recordPresence } from "./live";
+import { applyRollups, featureOff, healthInput, readHealthItem, readRollupItem, type RollupInput } from "./rollups";
 import { errorTitle } from "./format";
-import { DEVICES, type ClientFields, type Device, type ErrorDoc, type EventDoc, type LogDoc, type LogLevel, type Source, type SpanDoc } from "./types";
+import { DEVICES, type ClientFields, type Device, type ErrorDoc, type EventDoc, type HealthSampleDoc, type LogDoc, type LogLevel, type Source, type SpanDoc } from "./types";
 
 // Turns ingest request bodies into stored documents. Two item formats are
 // accepted (docs/lean-v1/README.md §6):
@@ -29,10 +31,26 @@ type Obj = Record<string, unknown>;
 /** A browser visitor seen in this batch, for the live visitor count (not stored as telemetry). */
 export type Presence = { app: string; env: string; id: string; route?: string } & Pick<ClientFields, "device" | "browser" | "os" | "country">;
 
-export type Batch = { events: EventDoc[]; errors: ErrorDoc[]; spans: SpanDoc[]; logs: LogDoc[]; presence: Presence[] };
+export type Batch = {
+  events: EventDoc[];
+  errors: ErrorDoc[];
+  spans: SpanDoc[];
+  logs: LogDoc[];
+  presence: Presence[];
+  /** Server metrics (package 2.0+) to merge into rollups, and raw health samples. */
+  rollups: RollupInput[];
+  health: HealthSampleDoc[];
+  /** Set by package 2.0+, so a retried batch is applied once. */
+  batchId?: string;
+  /** Metric items left out: unusable, or their feature is off on this monitor. */
+  skipped: { invalid: number; featureOff: number };
+};
 
 /** `country` is set by the ingest route from request headers, never taken from the body. */
-type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown; client?: unknown; country?: unknown };
+type Defaults = { app?: unknown; env?: unknown; release?: unknown; source?: unknown; client?: unknown; country?: unknown; batchId?: unknown };
+
+// Batch ids from package 2.0+ (crypto.randomUUID).
+const BATCH_ID = /^[0-9a-f-]{16,64}$/i;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 200) => (v === undefined || v === null || v === "" ? undefined : scrubText(v, max));
@@ -106,7 +124,17 @@ export function readBody(parsed: unknown): { key?: string; items: unknown[]; def
 }
 
 export function normalize(items: unknown[], defaults: Defaults): Batch {
-  const batch: Batch = { events: [], errors: [], spans: [], logs: [], presence: [] };
+  const batch: Batch = {
+    events: [],
+    errors: [],
+    spans: [],
+    logs: [],
+    presence: [],
+    rollups: [],
+    health: [],
+    batchId: id(defaults.batchId, BATCH_ID),
+    skipped: { invalid: 0, featureOff: 0 },
+  };
   for (const raw of items.slice(0, MAX_ITEMS)) {
     if (!isObj(raw)) continue;
     if (typeof raw.kind === "string") addItem(batch, raw, defaults);
@@ -319,6 +347,29 @@ function addItem(batch: Batch, raw: Obj, defaults: Defaults) {
     case "log":
       pushLog(batch, { ...ctx, level: data.level, message: data.message, spanId: data.spanId, attrs: data.attrs });
       return;
+    case "metric.route":
+    case "metric.action":
+    case "metric.event": {
+      const kind = raw.kind.slice("metric.".length) as "route" | "action" | "event";
+      if (featureOff(kind)) {
+        batch.skipped.featureOff++;
+        return;
+      }
+      const input = readRollupItem(kind, raw.data, ctx.app, ctx.env);
+      if (input) batch.rollups.push(input);
+      else batch.skipped.invalid++;
+      return;
+    }
+    case "metric.health": {
+      if (featureOff("health")) {
+        batch.skipped.featureOff++;
+        return;
+      }
+      const sample = readHealthItem(raw.data, ctx.app, ctx.env);
+      if (sample) batch.health.push(sample);
+      else batch.skipped.invalid++;
+      return;
+    }
   }
 }
 
@@ -411,9 +462,62 @@ export function fingerprint(source: string, name = "", message: string, location
   return createHash("sha1").update(`${source}|${name}|${normalizedMessage}|${frames}`).digest("hex").slice(0, 16);
 }
 
-export async function writeBatch(batch: Batch) {
+/** A pending claim older than this is from an attempt that died; a retry takes it over. */
+const STALE_CLAIM_MS = 60_000;
+
+/**
+ * Claims a batch id before its writes. "done": applied before, skip it.
+ * "busy": another request is writing it right now (a retry that arrived
+ * early), so the sender should try again later. "claimed": write it.
+ */
+async function claimBatch(batchId: string): Promise<"claimed" | "done" | "busy"> {
+  const s = await getStore();
+  const now = new Date();
+  try {
+    await s.ingestBatches.insertOne({ _id: batchId, at: now, state: "pending" });
+    return "claimed";
+  } catch (err) {
+    if (!(err instanceof MongoServerError) || err.code !== 11000) throw err;
+  }
+  const existing = await s.ingestBatches.findOne({ _id: batchId });
+  // Gone: its write failed and released it a moment ago; the sender retries.
+  if (!existing) return "busy";
+  if (existing.state !== "pending") return "done";
+  if (now.getTime() - existing.at.getTime() < STALE_CLAIM_MS) return "busy";
+  const taken = await s.ingestBatches.updateOne({ _id: batchId, state: "pending", at: existing.at }, { $set: { at: now } });
+  return taken.modifiedCount ? "claimed" : "busy";
+}
+
+/**
+ * Stores a batch. With a batch id (package 2.0+) the id is claimed first:
+ * a batch already applied is skipped whole, and one being written by
+ * another request right now is reported busy so the sender retries later.
+ * A failed write releases the claim, so the retry applies the batch.
+ * Returns that state and how many metric names the per-project limits
+ * folded into "(other)".
+ */
+export async function writeBatch(batch: Batch): Promise<{ duplicate: boolean; busy?: boolean; limited: number }> {
+  const s = await getStore();
+  if (batch.batchId) {
+    const claim = await claimBatch(batch.batchId);
+    if (claim !== "claimed") return { duplicate: claim === "done", busy: claim === "busy", limited: 0 };
+  }
+  try {
+    return await writeClaimed(batch);
+  } catch (err) {
+    if (batch.batchId) await s.ingestBatches.deleteOne({ _id: batch.batchId, state: "pending" }).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function writeClaimed(batch: Batch): Promise<{ duplicate: boolean; limited: number }> {
   const s = await getStore();
   const writes: Promise<unknown>[] = [];
+  let limited = 0;
+  if (batch.rollups.length || batch.health.length) {
+    writes.push(applyRollups([...batch.rollups, ...batch.health.map(healthInput)]).then((r) => (limited = r.dropped)));
+  }
+  if (batch.health.length) writes.push(s.healthSamples.insertMany(batch.health, { ordered: false }));
   if (batch.events.length) writes.push(s.events.insertMany(batch.events, { ordered: false }));
   if (batch.spans.length) {
     writes.push(
@@ -448,6 +552,10 @@ export async function writeBatch(batch: Batch) {
     ),
   );
   await Promise.all(writes);
+  if (batch.batchId) {
+    await s.ingestBatches.updateOne({ _id: batch.batchId }, { $set: { state: "done", at: new Date() } }).catch(() => undefined);
+  }
+  return { duplicate: false, limited };
 }
 
 // One error occurrence updates its issue. An update pipeline is used so a

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Time } from "@/components/TimeProvider";
-import { Header, StorageError } from "@/components/ui";
+import { BackLink, Header, StorageError } from "@/components/ui";
 import { errorTitle, formatCount, formatMs } from "@/lib/format";
 import { getTrace, isTraceId, type TraceDetail, type WaterfallRow } from "@/lib/traces";
 
@@ -25,9 +25,7 @@ export default async function TracePage({ params }: { params: Promise<{ traceId:
   return (
     <div className="shell">
       <Header current="/traces" />
-      <p>
-        <Link href="/traces">← All traces</Link>
-      </p>
+      <BackLink href="/traces">All traces</BackLink>
       {trace ? <TraceView t={trace} /> : <StorageError message={loadError} />}
     </div>
   );

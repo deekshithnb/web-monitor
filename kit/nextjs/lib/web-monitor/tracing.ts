@@ -32,15 +32,28 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import {
   BatchSpanProcessor,
   ParentBasedSampler,
+  SamplingDecision,
   TraceIdRatioBasedSampler,
   TracerProvider,
   type ReadableSpan,
+  type Sampler,
+  type SamplingResult,
+  type Span,
   type SpanExporter,
+  type SpanProcessor,
 } from "@opentelemetry/sdk-trace";
-import { readWebMonitorConfig, type WebMonitorConfig as Config } from "./server";
+import { featureOn } from "./metrics";
+import {
+  flushesPerRequest,
+  flushNow,
+  noteTracingStarted,
+  readWebMonitorConfig,
+  requestWaitUntil,
+  sendToMonitor,
+  type WebMonitorConfig as Config,
+} from "./server";
 type ExportCallback = Parameters<SpanExporter["export"]>[1];
 
-const SEND_TIMEOUT_MS = 5000;
 const MAX_ATTRIBUTES = 30;
 const MIN_INTERNAL_MS = 5;
 // Order matches the OpenTelemetry SpanKind enum.
@@ -61,18 +74,20 @@ export function startTracing(): boolean {
   globalStore.__webMonitorTracing = true;
 
   const rate = Number(process.env.WEB_MONITOR_TRACE_SAMPLE_RATE ?? 1);
-  const ratio = new TraceIdRatioBasedSampler(Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1);
+  const share = Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1;
+  const ratio = new TraceIdRatioBasedSampler(share);
+  const health = (globalThis as { __webMonitorHealth?: { sender: { sampleRate: number } } }).__webMonitorHealth;
+  if (health) health.sender.sampleRate = share;
+  const batches = new BatchSpanProcessor({
+    exporter: new WebMonitorSpanExporter(config),
+    scheduledDelayMillis: 2000,
+    maxExportBatchSize: 200,
+    maxQueueSize: 2000,
+  });
   const provider = new TracerProvider({
     // Requests the browser started arrive "sampled"; the rate here still decides.
-    sampler: new ParentBasedSampler({ root: ratio, remoteParentSampled: ratio }),
-    spanProcessors: [
-      new BatchSpanProcessor({
-        exporter: new WebMonitorSpanExporter(config),
-        scheduledDelayMillis: 2000,
-        maxExportBatchSize: 200,
-        maxQueueSize: 2000,
-      }),
-    ],
+    sampler: new RecordEveryRequest(new ParentBasedSampler({ root: ratio, remoteParentSampled: ratio })),
+    spanProcessors: [new RequestRegistry(), flushesPerRequest() ? new FlushOnRequestEnd(batches) : batches],
   });
   // The context manager carries the current span across awaits, so spans
   // started inside a request (or inside traceUpstream) become its children.
@@ -81,7 +96,116 @@ export function startTracing(): boolean {
   // Continues the trace in an incoming traceparent header, which the browser
   // script adds to the site's own fetch and XHR calls.
   propagation.setGlobalPropagator(new TraceparentPropagator());
+  noteTracingStarted();
   return true;
+}
+
+/**
+ * Keeps a request span that sampling left out as "recorded, not sampled", so
+ * per-route response figures (responses.ts) count every request while only
+ * sampled traces are exported. Its child spans stay unrecorded, so this costs
+ * one span object per request.
+ */
+export class RecordEveryRequest implements Sampler {
+  constructor(private readonly inner: Sampler) {}
+
+  shouldSample(...args: Parameters<Sampler["shouldSample"]>): SamplingResult {
+    const result = this.inner.shouldSample(...args);
+    const kind = args[3];
+    if (result.decision === SamplingDecision.NOT_RECORD && kind === SpanKind.SERVER && featureOn("routes")) {
+      return { decision: SamplingDecision.RECORD };
+    }
+    return result;
+  }
+
+  toString() {
+    return `RecordEveryRequest{${this.inner.toString()}}`;
+  }
+}
+
+const MAX_TRACKED = 2000;
+const registryStore = globalThis as typeof globalThis & {
+  __webMonitorServerSpans?: Map<string, Span>;
+  __webMonitorEndedTraces?: Set<string>;
+  __webMonitorRequestEnded?: (traceId: string, attributes: Record<string, unknown>) => void;
+};
+
+/**
+ * Request spans by trace id while their requests run, so responses.ts can
+ * read the route pattern Next.js matched; and the trace ids whose request
+ * span has ended. Both bounded, oldest dropped first.
+ */
+export class RequestRegistry implements SpanProcessor {
+  private readonly spans = (registryStore.__webMonitorServerSpans ??= new Map());
+  private readonly ended = (registryStore.__webMonitorEndedTraces ??= new Set());
+
+  onStart(span: Span) {
+    if (span.kind !== SpanKind.SERVER) return;
+    if (this.spans.size >= MAX_TRACKED) this.spans.delete(this.spans.keys().next().value!);
+    this.spans.set(span.spanContext().traceId, span);
+  }
+
+  onEnd(span: ReadableSpan) {
+    if (span.kind !== SpanKind.SERVER) return;
+    const traceId = span.spanContext().traceId;
+    if (this.ended.size >= MAX_TRACKED) this.ended.delete(this.ended.values().next().value!);
+    this.ended.add(traceId);
+    // A response that finished first is recorded now, under the route Next.js just set.
+    try {
+      registryStore.__webMonitorRequestEnded?.(traceId, span.attributes);
+    } catch {}
+    // Kept a moment for a response that finishes after its span.
+    setTimeout(() => {
+      this.spans.delete(traceId);
+      this.ended.delete(traceId);
+    }, 10_000).unref?.();
+  }
+
+  forceFlush() {
+    return Promise.resolve();
+  }
+
+  shutdown() {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * For serverless hosts: when a request's server span ends, sends the queued
+ * spans, errors and logs at once instead of on the next 2-second timer, which
+ * may never fire once the host freezes the function. Where the host offers
+ * `waitUntil` (taken while the request is still running), the function is
+ * kept alive until the send finishes.
+ */
+export class FlushOnRequestEnd implements SpanProcessor {
+  private readonly keepAlive = new WeakMap<object, (promise: Promise<unknown>) => void>();
+
+  constructor(private readonly inner: SpanProcessor) {}
+
+  onStart(span: Span, parentContext: Context) {
+    this.inner.onStart(span, parentContext);
+    if (span.kind !== SpanKind.SERVER) return;
+    const waitUntil = requestWaitUntil();
+    if (waitUntil) this.keepAlive.set(span, waitUntil);
+  }
+
+  onEnd(span: ReadableSpan) {
+    this.inner.onEnd(span);
+    if (span.kind !== SpanKind.SERVER) return;
+    const send = Promise.all([this.inner.forceFlush(), flushNow()]).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.keepAlive.get(span)?.(send);
+  }
+
+  forceFlush() {
+    return this.inner.forceFlush();
+  }
+
+  shutdown() {
+    return this.inner.shutdown();
+  }
 }
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
@@ -118,20 +242,10 @@ export class WebMonitorSpanExporter implements SpanExporter {
   export(spans: ReadableSpan[], done: ExportCallback) {
     const events = spans.filter((span) => isWorthSending(span) && !this.isMonitorTraffic(span)).map(toItem);
     if (!events.length) return done({ code: SUCCESS });
-    const { appId, env, release, endpoint, key } = this.config;
-    fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(key ? { "X-Web-Monitor-Key": key } : {}),
-      },
-      body: JSON.stringify({ app: appId, env, release, source: "server", events }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    }).then(
-      () => done({ code: SUCCESS }),
-      // Monitoring must never affect the site; the batch is dropped.
-      () => done({ code: FAILED }),
+    const { appId, env, release } = this.config;
+    // Retries, gzip and the batch id are handled by the shared sender; it never throws.
+    void sendToMonitor(this.config, { app: appId, env, release, source: "server", events }, events.length).then((ok) =>
+      done({ code: ok ? SUCCESS : FAILED }),
     );
   }
 

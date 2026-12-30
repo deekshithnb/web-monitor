@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { after } from "next/server";
 import { maybeRunAlertChecks } from "@/lib/alerts/run";
 import { requestCountry } from "@/lib/geo";
@@ -13,8 +14,19 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Web-Monitor-Key",
 };
 
+// Tells package 2.0+ it may gzip large batches; older senders ignore it.
 const reply = (status: number, body: string | null = null) =>
-  new Response(body, { status, headers: CORS_HEADERS });
+  new Response(body, { status, headers: { ...CORS_HEADERS, "X-Web-Monitor-Accept": "gzip" } });
+
+/** The body as text: gzip bodies are unpacked with the same size limit, so a small zip bomb cannot expand. */
+async function bodyText(req: Request) {
+  if (!/gzip/i.test(req.headers.get("content-encoding") ?? "")) return req.text();
+  const raw = Buffer.from(await req.arrayBuffer());
+  if (raw.length > MAX_BODY_BYTES) return null;
+  // A platform may already have unpacked it.
+  if (raw[0] !== 0x1f || raw[1] !== 0x8b) return raw.toString("utf8");
+  return gunzipSync(raw, { maxOutputLength: MAX_BODY_BYTES }).toString("utf8");
+}
 
 export function OPTIONS() {
   return reply(204);
@@ -31,8 +43,14 @@ export async function POST(req: Request) {
   }
 
   if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return tooLarge();
-  const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) return tooLarge();
+  let text: string | null;
+  try {
+    text = await bodyText(req);
+  } catch {
+    // Corrupt gzip, or unpacked past the limit.
+    return tooLarge();
+  }
+  if (text === null || text.length > MAX_BODY_BYTES) return tooLarge();
 
   let parsed: unknown;
   try {
@@ -53,7 +71,16 @@ export async function POST(req: Request) {
   // The visitor's country comes from request headers only, never the body.
   const batch = normalize(items, { ...defaults, country: requestCountry(req.headers) });
   try {
-    await writeBatch(batch);
+    const written = await writeBatch(batch);
+    if (written.duplicate) {
+      noteIngest("duplicate-batch");
+      return reply(202);
+    }
+    // A retry that arrived while the first copy is still being written: the sender tries again shortly.
+    if (written.busy) return reply(503, "Batch is being written");
+    noteIngest("limited-names", undefined, written.limited);
+    noteIngest("invalid-items", undefined, batch.skipped.invalid);
+    noteIngest("feature-off", undefined, batch.skipped.featureOff);
   } catch (err) {
     console.error("Failed to store telemetry:", err instanceof Error ? err.message : err);
     return reply(503);

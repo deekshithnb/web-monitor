@@ -35,9 +35,23 @@ describe("Sightglass mark", () => {
     expect(html).toContain('aria-hidden="true"');
   });
 
-  it("sits beside the name in the sidebar", () => {
+  it("is the menu toggle: logo and name when expanded", () => {
     const html = renderToStaticMarkup(createElement(Sidebar, { name: "Sightglass", initialCollapsed: false, account: null }));
-    expect(html).toMatch(/<span class="side-brand" title="Sightglass"><svg class="logo"[^>]*>.*<\/svg><span class="side-brand-name">Sightglass<\/span><\/span>/);
+    const toggle = html.match(/<button[^>]*class="side-item side-toggle"[^>]*>.*?<\/button>/)?.[0] ?? "";
+    expect(toggle).toContain('aria-label="Sightglass, collapse menu"');
+    expect(toggle).toContain('aria-expanded="true"');
+    expect(toggle).toMatch(/<svg class="logo"[^>]*>.*<\/svg><span class="side-brand-name">Sightglass<\/span>/);
+    // No separate panel icon any more.
+    expect(toggle).not.toContain("side-icon");
+  });
+
+  it("shows only the logo on the collapsed rail, with the name kept for screen readers", () => {
+    const html = renderToStaticMarkup(createElement(Sidebar, { name: "Sightglass", initialCollapsed: true, account: null }));
+    expect(html).toContain('aria-label="Sightglass, expand menu"');
+    expect(html).toContain('aria-expanded="false"');
+    const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
+    expect(css).toContain(".sidebar.collapsed:not(.mobile-open) :is(.side-brand-name, .side-label) {");
+    expect(css).toContain(".sidebar:not(.mobile-open) :is(.side-brand-name, .side-label) {");
   });
 });
 

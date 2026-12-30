@@ -1,5 +1,6 @@
 import type { Filter } from "mongodb";
 import { getStore } from "./db";
+import { cacheAdvice, cacheCounts, CACHE_REASON_ATTR, CACHE_STATUS_ATTR, type CacheStatus } from "./fetch-cache";
 import { bucketStart, fillBuckets, firstParam, matchFilters, parseFilters, type Filters } from "./filters";
 import { FAILED } from "./traces";
 import type { SpanDoc } from "./types";
@@ -68,15 +69,20 @@ const attr = (field: string) => ({ $getField: { field, input: "$attrs" } });
 // Next.js fetch span, or the host the older server-span format sends.
 const hostExpr = { $ifNull: [attr("server.address"), attr("net.peer.name"), "$attrs.host"] };
 
+const cacheStatusIs = (status: string) => ({ $sum: { $cond: [{ $eq: [attr(CACHE_STATUS_ATTR), status] }, 1, 0] } });
+
 const statsGroup = {
   calls: { $sum: 1 },
   failures: { $sum: { $cond: [failedExpr, 1, 0] } },
+  cacheHit: cacheStatusIs("hit"),
+  cacheMiss: cacheStatusIs("miss"),
+  cacheSkip: cacheStatusIs("skip"),
   pct: percentiles("$durationMs"),
   maxMs: { $max: "$durationMs" },
   lastSeen: { $max: "$ts" },
 };
 
-type StatsRow = { calls: number; failures: number; pct: number[]; maxMs: number; lastSeen: Date };
+type StatsRow = { calls: number; failures: number; pct: number[]; maxMs: number; lastSeen: Date; cacheHit: number; cacheMiss: number; cacheSkip: number };
 
 function toStats(r: StatsRow | undefined) {
   return {
@@ -88,6 +94,7 @@ function toStats(r: StatsRow | undefined) {
     p95: at(r?.pct, 2),
     maxMs: r?.maxMs ?? null,
     lastSeen: r?.lastSeen ?? null,
+    cache: cacheCounts(r?.cacheHit, r?.cacheMiss, r?.cacheSkip),
   };
 }
 
@@ -137,7 +144,7 @@ export type CallList = Awaited<ReturnType<typeof listCalls>>;
 export async function getCall(p: RequestParams & { name: string }) {
   const s = await getStore();
   const match: Filter<SpanDoc> = { ...upstreamMatch(p.filters), name: p.name };
-  const [statRows, chart, p95Chart, reasons, slowest, failures] = await Promise.all([
+  const [statRows, chart, p95Chart, reasons, slowest, failures, cacheRows] = await Promise.all([
     s.spans
       .aggregate<StatsRow & { host: string | null }>([
         { $match: match },
@@ -180,8 +187,20 @@ export async function getCall(p: RequestParams & { name: string }) {
       .sort({ ts: -1 })
       .limit(SAMPLE_LIMIT)
       .toArray(),
+    // Why calls were or were not cached, most common first.
+    s.spans
+      .aggregate<{ _id: { status: CacheStatus; reason: string | null }; count: number }>([
+        { $match: match },
+        { $group: { _id: { status: attr(CACHE_STATUS_ATTR), reason: attr(CACHE_REASON_ATTR) }, count: { $sum: 1 } } },
+        { $match: { "_id.status": { $in: ["hit", "miss", "skip"] } } },
+        { $sort: { count: -1 } },
+        { $limit: 10 },
+      ])
+      .toArray(),
   ]);
   if (!statRows.length) return null;
+  const stats = toStats(statRows[0]);
+  const cacheReasons = cacheRows.map((r) => ({ status: r._id.status, reason: r._id.reason ?? "", count: r.count }));
 
   // The page request each call was made for, from its trace.
   const traceIds = [...new Set([...slowest, ...failures].map((c) => c.traceId).filter((t): t is string => Boolean(t)))];
@@ -202,7 +221,9 @@ export async function getCall(p: RequestParams & { name: string }) {
   return {
     name: p.name,
     host: statRows[0].host ?? undefined,
-    stats: toStats(statRows[0]),
+    stats,
+    cacheReasons,
+    cacheAdvice: cacheAdvice(stats.cache, cacheReasons.find((r) => r.status === "skip")?.reason || undefined),
     chart: fillBuckets(p.filters, chart),
     p95Chart: fillBuckets(
       p.filters,

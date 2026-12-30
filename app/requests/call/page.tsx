@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilterBar } from "@/components/FilterBar";
 import { Time } from "@/components/TimeProvider";
-import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
+import { BackLink, BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { listFilterOptions, NO_FILTER_OPTIONS, type FilterOptions } from "@/lib/db";
+import { CACHE_STATUS_LABEL, explainCacheReason } from "@/lib/fetch-cache";
 import { formatBucket, formatCount, formatMs, formatPercent } from "@/lib/format";
 import { getCall, parseRequestParams, requestsHref, type CallDetail } from "@/lib/requests";
 
@@ -31,9 +32,7 @@ export default async function CallPage({
   return (
     <div className="shell">
       <Header current="/requests" />
-      <p>
-        <Link href={requestsHref(p)}>← All calls</Link>
-      </p>
+      <BackLink href={requestsHref(p)}>All calls</BackLink>
       <h2 className="issue-heading">{name}</h2>
       <FilterBar filters={p.filters} options={options} hidden={{ name, sort: p.sort, q: p.q }} />
       {data ? (
@@ -59,7 +58,10 @@ function CallBody({ d, range }: { d: CallDetail; range: Parameters<typeof format
         <FactCard label="p95" value={formatMs(stats.p95)} />
         <FactCard label="Slowest" value={formatMs(stats.maxMs)} />
         {d.host ? <FactCard label="Service" value={d.host} /> : null}
+        {stats.cache.hitRate !== null ? <FactCard label="Served from cache" value={formatPercent(stats.cache.hitRate)} /> : null}
       </section>
+
+      {stats.cache.measured ? <CacheSection d={d} /> : null}
 
       <div className="two-col">
         <section className="card">
@@ -80,6 +82,66 @@ function CallBody({ d, range }: { d: CallDetail; range: Parameters<typeof format
 
       <CallTable title="Slowest calls" calls={d.slowest} empty="No calls in this time range." />
       <CallTable title="Recent failures" calls={d.failures} empty="No failed calls in this time range." />
+    </>
+  );
+}
+
+/** Whether this call was answered from the Next.js data cache, and why or why not. */
+function CacheSection({ d }: { d: CallDetail }) {
+  const { cache } = d.stats;
+  const rows = (["hit", "miss", "skip"] as const).map((status) => ({ status, n: cache[status] })).filter((r) => r.n);
+  return (
+    <section className="card section cache-section">
+      <h2>
+        Caching <span className="muted">{formatCount(cache.measured)} fetch calls with cache information</span>
+      </h2>
+      <ul className="breakdown">
+        {rows.map((r) => (
+          <li key={r.status}>
+            <div className="breakdown-row">
+              <span>{CACHE_STATUS_LABEL[r.status]}</span>
+              <span className="num muted">
+                {formatCount(r.n)} · {formatPercent(r.n / cache.measured)}
+              </span>
+            </div>
+            <div className="meter">
+              <span className={`cache-${r.status}`} style={{ width: formatPercent(r.n / cache.measured) }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {d.cacheReasons.length ? (
+        <>
+          <div className="stat-label cache-why">Why</div>
+          <ul className="cache-reasons">
+            {d.cacheReasons.map((r) => (
+              <li key={`${r.status}|${r.reason}`}>
+                <span className={`badge ${r.status === "hit" ? "good" : r.status === "miss" ? "warn" : "poor"}`}>{r.status}</span>{" "}
+                <Rich text={r.reason ? explainCacheReason(r.reason) : "No reason recorded."} />{" "}
+                <span className="muted num">
+                  {formatCount(r.count)} {r.count === 1 ? "call" : "calls"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {d.cacheAdvice ? (
+        <p className="cache-advice">
+          <Rich text={d.cacheAdvice} />
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Text with `code` spans. */
+function Rich({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/).map((part, i) =>
+        part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code> : part,
+      )}
     </>
   );
 }

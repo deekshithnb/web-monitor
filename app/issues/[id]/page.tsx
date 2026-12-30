@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Time } from "@/components/TimeProvider";
-import { BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
+import { BackLink, BarChart, Breakdown, FactCard, Header, StorageError } from "@/components/ui";
 import { parseFilters, RANGES, type Filters } from "@/lib/filters";
 import { errorTitle, formatBucket, formatCount } from "@/lib/format";
 import { lastIssueChange } from "@/lib/audit";
@@ -52,9 +52,7 @@ export default async function IssuePage({
   return (
     <div className="shell">
       <Header current="/issues" />
-      <p>
-        <Link href={`/issues?range=${filters.range}`}>← All issues</Link>
-      </p>
+      <BackLink href={`/issues?range=${filters.range}`}>All issues</BackLink>
       {detail ? (
         <IssueDetail d={detail} filters={filters} editable={editable} lastChange={lastChange} />
       ) : (

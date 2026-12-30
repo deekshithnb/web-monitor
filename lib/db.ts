@@ -5,7 +5,11 @@ import type {
   AlertRuleDoc,
   AlertStateDoc,
   AuditDoc,
+  CatalogDoc,
   DeployDoc,
+  HealthSampleDoc,
+  IngestBatchDoc,
+  RollupDoc,
   PresenceDoc,
   ErrorDoc,
   EventDoc,
@@ -33,7 +37,16 @@ export type Store = {
   deploys: Collection<DeployDoc>;
   presence: Collection<PresenceDoc>;
   ingestStatus: Collection<IngestStatusDoc>;
+  rollups: Collection<RollupDoc>;
+  healthSamples: Collection<HealthSampleDoc>;
+  catalog: Collection<CatalogDoc>;
+  ingestBatches: Collection<IngestBatchDoc>;
 };
+
+/** Raw health samples are kept a week; rollups keep the longer history. */
+export const HEALTH_SAMPLE_DAYS = 7;
+/** Names unused this long leave the limit catalog, freeing room (so bad names from a broken deploy clear within two weeks). */
+export const CATALOG_DAYS = 14;
 
 /** Alert history is kept longer than telemetry, to compare incidents. */
 export const ALERT_HISTORY_DAYS = 90;
@@ -91,6 +104,10 @@ async function connect(): Promise<Store> {
     deploys: db.collection("deploys"),
     presence: db.collection("presence"),
     ingestStatus: db.collection("ingest_status"),
+    rollups: db.collection("rollups"),
+    healthSamples: db.collection("health_samples"),
+    catalog: db.collection("catalog"),
+    ingestBatches: db.collection("ingest_batches"),
   };
   await ensureIndexes(store);
   // In the background: startup must not wait for it.
@@ -163,6 +180,13 @@ async function ensureIndexes(s: Store) {
     s.deploys.createIndex({ createdAt: 1 }, { expireAfterSeconds: AUDIT_DAYS * 86400 }),
     // Live visitors: kept a few minutes after their last ping; also serves the live count.
     s.presence.createIndex({ lastSeen: 1 }, { expireAfterSeconds: 600 }),
+    // Server metric rollups: dashboards read one kind and bucket size over a time range.
+    s.rollups.createIndex({ kind: 1, gran: 1, t: 1, env: 1 }),
+    s.rollups.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
+    s.healthSamples.createIndex({ ts: 1 }, { expireAfterSeconds: HEALTH_SAMPLE_DAYS * 86400 }),
+    s.catalog.createIndex({ prefix: 1 }),
+    s.catalog.createIndex({ lastSeen: 1 }, { expireAfterSeconds: CATALOG_DAYS * 86400 }),
+    s.ingestBatches.createIndex({ at: 1 }, { expireAfterSeconds: 86400 }),
     ...EXPIRING.map((name) => ensureTtl(s.db, name, ttlSeconds)),
   ]);
 }
